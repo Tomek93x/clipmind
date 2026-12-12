@@ -52,7 +52,7 @@
 
   <div class="mt-10 grid gap-5 md:grid-cols-2">
     {% for title, body in [
-      ("1. Upload wznawialny", "Przeglądarka dzieli plik na części po 10 MB i wysyła je równolegle prosto do MinIO (S3 multipart) przez podpisane, wygasające adresy. API nie przepuszcza bajtów filmu. Po przerwie serwer zwraca listę części, które już ma – wysyłane są tylko brakujące."),
+      ("1. Upload wznawialny", "Przeglądarka dzieli plik na części po 5 MB i wysyła je równolegle (na wolnym łączu po jednej) prosto do MinIO (S3 multipart) przez podpisane, wygasające adresy. API nie przepuszcza bajtów filmu. Po przerwie serwer zwraca listę części, które już ma – wysyłane są tylko brakujące."),
       ("2. probe", "Sprawdzenie sygnatury pliku (MP4/MOV/WebM/MKV), ffprobe: długość, rozdzielczość, obrót, ścieżka audio. Limit długości zależy od konta (gość 5 min, demo 15 min). Zły plik kończy etap od razu – bez ponawiania."),
       ("3. transcode (kolejka ciężka)", "Jedno wywołanie ffmpeg koduje wszystkie warianty HLS (360p/720p/1080p, nigdy powyżej źródła) z klatką kluczową co 2 s i segmentami 6 s. Do tego miniatura i sprite – siatka klatek do podglądu na pasku odtwarzania. Worker ma twardy limit CPU i RAM w Kubernetesie i bierze jedno zadanie naraz."),
       ("4. audio → transcribe", "Ścieżka dźwiękowa jako Opus 16 kHz mono (ok. 4 MB na 15 minut). Transkrypcja przez Gemini (audio w częściach po 5 min) albo lokalnie przez faster-whisper na CPU. Wynik: zdania ze znacznikami czasu – z nich powstają też napisy WebVTT."),

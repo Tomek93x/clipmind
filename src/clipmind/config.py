@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     s3_bucket: str = "clipmind"
     s3_region: str = "us-east-1"
     signed_url_ttl_seconds: int = 2 * 3600
-    upload_part_size_mb: int = 10
+    upload_part_size_mb: int = 5  # S3 minimum; one part fits the 60 s ingress read timeout
 
     # AI providers. "auto": Gemini when a key is set; otherwise local Whisper for
     # transcription and the offline fake for the LLM and embeddings.

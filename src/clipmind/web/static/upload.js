@@ -3,6 +3,10 @@
 // 1. POST /api/uploads            -> video id, part size, number of parts
 // 2. POST /api/uploads/:id/urls   -> presigned PUT URLs for a batch of parts
 // 3. PUT each part to MinIO       (3 in parallel, retried with backoff)
+//
+// Parts are 5 MB, so that one part fits in the ingress read timeout (60 s) even on a 1 Mbit/s
+// uplink. Parallel parts share the link, so after a slow (> 25 s) or failed part the uploader
+// drops to one part at a time.
 // 4. POST /api/uploads/:id/complete -> the server assembles what it has and starts the pipeline
 //
 // The video id is remembered in localStorage per file (name + size + mtime). Choosing the same
@@ -25,6 +29,8 @@
   const maxBytes = parseInt(form.dataset.maxBytes, 10);
   const maxDuration = parseInt(form.dataset.maxDuration, 10);
   const PARALLEL = 3;
+  const SLOW_PART_MS = 25000;
+  const PART_TIMEOUT_MS = 120000;
   const STORE = "clipmind-uploads";
 
   let file = null;
@@ -129,10 +135,22 @@
   function putPart(url, blob, onProgress) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
+      let settled = false;
+      const fail = (why) => () => { if (!settled) { settled = true; reject(new Error(why)); } };
       xhr.open("PUT", url);
+      // A hung connection must not stall the upload: give up well after the ingress limit.
+      xhr.timeout = PART_TIMEOUT_MS;
       xhr.upload.onprogress = (e) => onProgress(e.loaded);
-      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`HTTP ${xhr.status}`)));
-      xhr.onerror = () => reject(new Error("network"));
+      xhr.onload = () => {
+        if (settled) return;
+        settled = true;
+        if (xhr.status >= 200 && xhr.status < 300) resolve(); else reject(new Error(`HTTP ${xhr.status}`));
+      };
+      xhr.onerror = xhr.upload.onerror = fail("network");
+      xhr.onabort = xhr.upload.onabort = fail("aborted");
+      xhr.ontimeout = xhr.upload.ontimeout = fail("timeout");
+      // Some network errors end the request without an error event; loadend always fires.
+      xhr.onloadend = fail(`network (status ${xhr.status})`);
       xhr.send(blob);
     });
   }
@@ -151,31 +169,53 @@
       stats.textContent = `${(sent / 1048576).toFixed(1)} / ${(file.size / 1048576).toFixed(1)} MB · ${(speed / 1048576).toFixed(1)} MB/s · ${formatTs(eta)}`;
     };
 
-    async function worker() {
-      while (todo.length && !cancelled) {
+    let lanes = PARALLEL;
+    let active = 0; // parts taken by any lane and not yet finished or handed back
+    const slowLink = () => { lanes = 1; };
+
+    async function worker(lane) {
+      while (!cancelled && lane < lanes) {
         while (paused && !cancelled) await sleep(300);
-        const batch = todo.splice(0, 1);
-        if (!batch.length) break;
-        const n = batch[0];
-        const { urls } = await api(`/api/uploads/${state.videoId}/urls`, { method: "POST", body: JSON.stringify({ parts: [n] }) });
+        if (!todo.length) {
+          // Lane 0 stays until the other lanes finish: they may hand a failed part back.
+          if (lane === 0 && active > 0) { await sleep(300); continue; }
+          break;
+        }
+        const n = todo.shift();
+        active++;
+        let urls;
+        try {
+          ({ urls } = await api(`/api/uploads/${state.videoId}/urls`, { method: "POST", body: JSON.stringify({ parts: [n] }) }));
+        } catch (e) { active--; throw e; }
         const startByte = (n - 1) * state.partSize;
         const blob = file.slice(startByte, startByte + expectedSize(n));
         for (let attempt = 1; ; attempt++) {
+          const t0 = performance.now();
           try {
             await putPart(urls[String(n)], blob, (loaded) => { inflight.set(n, loaded); report(); });
+            if (performance.now() - t0 > SLOW_PART_MS) slowLink();
             break;
           } catch (e) {
-            if (attempt >= 5 || cancelled) throw new Error("Połączenie z magazynem zostało przerwane. Wybierz plik ponownie, aby wznowić.");
+            inflight.set(n, 0);
+            slowLink();
+            if (lane >= lanes) { // extra lanes hand their part back; lane 0 sends it alone
+              inflight.delete(n);
+              todo.unshift(n);
+              active--;
+              return;
+            }
+            if (attempt >= 5 || cancelled) { active--; throw new Error("Połączenie z magazynem zostało przerwane. Wybierz plik ponownie, aby wznowić."); }
             await sleep(1000 * 2 ** attempt);
           }
         }
         inflight.delete(n);
         state.done.set(n, blob.size);
+        active--;
         report();
       }
     }
     report();
-    await Promise.all(Array.from({ length: PARALLEL }, worker));
+    await Promise.all(Array.from({ length: PARALLEL }, (_, lane) => worker(lane)));
   }
 
   form.addEventListener("submit", async (event) => {

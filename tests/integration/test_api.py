@@ -120,7 +120,7 @@ def sse_events(body: str) -> list[tuple[str, Any]]:
 async def test_resumable_upload_as_guest(app_client: AppClient) -> None:
     http = app_client.http
     headers = await app_client.csrf()
-    size = 5 * MB + 100
+    size = 3 * MB + 100
     start = await http.post(
         "/api/uploads",
         json={"filename": "clip.mp4", "size": size, "content_type": "video/mp4"},
@@ -130,6 +130,7 @@ async def test_resumable_upload_as_guest(app_client: AppClient) -> None:
     data = start.json()
     vid = data["video_id"]
     assert data["parts"] == 1 and data["max_duration_s"] == 300  # guest limit
+    assert data["part_size"] == 5 * MB  # one part fits the 60 s ingress read timeout
     session = (await http.get("/api/session")).json()
     assert session["user"]["kind"] == "guest"
 

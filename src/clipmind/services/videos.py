@@ -127,7 +127,7 @@ def max_duration_for(user: User | None, settings: Settings) -> int:
 
 
 def part_size_for(size: int, settings: Settings) -> int:
-    """Part size: 10 MB, larger only if the file would need more than 10 000 parts."""
+    """Part size: 5 MB, larger only if the file would need more than 10 000 parts."""
     return max(settings.upload_part_size, math.ceil(size / MAX_PARTS))
 
 

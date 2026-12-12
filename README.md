@@ -18,7 +18,7 @@ na licencji CC BY 2.0 BE, z podanym autorem i źródłem.
 ## Co potrafi
 
 - **Wznawialny upload prosto do magazynu:** S3 multipart z podpisanymi URL-ami części.
-  Przeglądarka wysyła po 10 MB, trzy części naraz, z ponowieniami. Po zerwaniu połączenia albo
+  Przeglądarka wysyła po 5 MB, trzy części naraz (na wolnym łączu po jednej), z ponowieniami. Po zerwaniu połączenia albo
   zamknięciu karty wysyła tylko brakujące części (`ListParts` + `localStorage`). Aplikacja nie
   przepuszcza bajtów filmu przez siebie.
 - **Walidacja w trzech miejscach:**
@@ -67,7 +67,7 @@ na licencji CC BY 2.0 BE, z podanym autorem i źródłem.
 
 ```mermaid
 flowchart LR
-    U[Przeglądarka<br/>S3 multipart, części po 10 MB] -->|podpisane URL-e| M[(MinIO<br/>prywatny bucket)]
+    U[Przeglądarka<br/>S3 multipart, części po 5 MB] -->|podpisane URL-e| M[(MinIO<br/>prywatny bucket)]
     U -->|complete| API[FastAPI]
     API -->|create_steps + advance| P
 

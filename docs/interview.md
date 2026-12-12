@@ -56,10 +56,14 @@ Walidacja ma trzy warstwy:
 
 Klient sprawdza długość wcześniej (element `<video>`), ale tylko dla wygody użytkownika.
 
-**7. Skąd rozmiar części 10 MB?**
-S3 wymaga minimum 5 MB (poza ostatnią częścią) i pozwala na maksymalnie 10 000 części. 10 MB
-to kompromis: mniej żądań niż przy 5 MB i niewiele do powtórzenia po zerwaniu. Dla dużych plików
-rozmiar rośnie (`part_size_for`), żeby zmieścić się w 10 000 części.
+**7. Skąd rozmiar części 5 MB?**
+S3 wymaga minimum 5 MB (poza ostatnią częścią) i pozwala na maksymalnie 10 000 części.
+Ograniczeniem jest Traefik na współdzielonym serwerze: domyślny `readTimeout` 60 s na całe
+żądanie. Zamiast podnosić go wszystkim stronom, części mają minimum S3: 5 MB to ok. 40 s przy
+1 Mbit/s w górę. Równoległe części dzielą łącze, więc po wolnej (> 25 s) albo nieudanej części
+uploader przechodzi z trzech części naraz na jedną (`static/upload.js`). Mniejsze części to też
+mniej do powtórzenia po zerwaniu. Dla dużych plików rozmiar rośnie (`part_size_for`), żeby
+zmieścić się w 10 000 części.
 
 ## Potok i kolejki
 

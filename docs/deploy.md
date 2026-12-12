@@ -60,26 +60,17 @@ nowych uploadów powyżej `CLIPMIND_STORAGE_CAP_GB` (15 GB). Na serwerze jest 18
 
 ### Traefik: limit czasu dla uploadów
 
-Przeglądarka wysyła części po 10 MB prosto do MinIO, trzy naraz. Traefik 3 ma domyślnie
-`readTimeout` 60 s na odczyt całego żądania, a przy wolnym łączu (np. 2 Mbit/s w górę) jedna
-część może trwać dłużej. Traefik nie ma limitu rozmiaru body, więc to jedyna przeszkoda.
-Limit czasu ustawia się na poziomie entrypointu, więc to zmiana wspólnej infrastruktury.
-Dopisz ją do `deploy/infra/traefik-config.yaml` w repozytorium JobRadar (`HelmChartConfig`
-Traefika), w `valuesContent`:
+Traefik 3 ma domyślnie `readTimeout` 60 s na odczyt całego żądania i nie ma limitu rozmiaru
+body. Limit czasu ustawia się dla całego entrypointu, czyli dla wszystkich stron na serwerze,
+więc **zostaje domyślny**, a do niego dopasowany jest uploader:
+- części mają 5 MB (minimum S3): jedna część to ok. 40 s przy 1 Mbit/s w górę;
+- trzy części idą naraz, ale po wolnej (> 25 s) albo nieudanej części uploader przechodzi na
+  jedną część naraz, żeby każda zmieściła się w 60 s;
+- nieudana część jest ponawiana (do 5 prób z odstępem), a przerwany upload można wznowić.
 
-```yaml
-    ports:
-      websecure:
-        transport:
-          respondingTimeouts:
-            readTimeout: 600s
-```
-
-Potem `kubectl apply -f deploy/infra/traefik-config.yaml` (k3s sam przeinstaluje Traefika).
-Sprawdzenie:
-`kubectl -n kube-system get deploy traefik -o yaml | grep readTimeout`.
-Uploader i tak ponawia nieudane części (do 5 prób z odstępem), a przerwany upload można wznowić,
-więc bez tej zmiany wolne łącza działają gorzej, ale nie tracą danych.
+Dopiero przy łączu poniżej ok. 0,7 Mbit/s w górę część przestaje się mieścić w limicie. Wtedy
+rozwiązaniem byłoby podniesienie `ports.websecure.transport.respondingTimeouts.readTimeout`
+w `HelmChartConfig` Traefika (repozytorium JobRadar, `deploy/infra/traefik-config.yaml`).
 
 ## Sekrety
 
@@ -141,9 +132,8 @@ aplikacji: `CLIPMIND_LLM_REQUESTS_PER_IP_HOUR` (czat) i `CLIPMIND_UPLOADS_PER_IP
    visibility → Public). Sprawdzenie bez logowania:
    `docker manifest inspect ghcr.io/tomek93x/clipmind:latest`.
 2. **Baza, rola i Secret:** `deploy/scripts/prod-secrets.sh`.
-3. **Traefik:** zmiana `readTimeout` (wyżej), jednorazowo.
-4. **Chart:** `deploy/scripts/deploy-prod.sh sha-<commit>`.
-5. **Sprawdzenie:**
+3. **Chart:** `deploy/scripts/deploy-prod.sh sha-<commit>`.
+4. **Sprawdzenie:**
    ```bash
    ssh admin@tomaszherman.eu 'kubectl -n clipmind get pods,pvc,certificate'
    curl -sI https://clipmind.tomaszherman.eu/healthz
@@ -181,7 +171,7 @@ ssh admin@tomaszherman.eu 'helm rollback clipmind <rewizja> -n clipmind'
 | Objaw | Przyczyna i rozwiązanie |
 |---|---|
 | Upload stoi na 0% i w konsoli jest błąd CORS | Strona otwarta pod innym adresem niż `ingress.host` (MinIO przyjmuje tylko ten origin): `kubectl -n clipmind get sts clipmind-minio -o yaml \| grep -A1 CORS`. |
-| Części uploadu kończą się błędem po ~60 s | Brak zmiany `readTimeout` w Traefiku (sekcja wyżej). |
+| Części uploadu kończą się błędem po ~60 s | Łącze poniżej ok. 0,7 Mbit/s w górę (sekcja „Traefik” wyżej). |
 | `SignatureDoesNotMatch` przy odtwarzaniu | Ruch do MinIO nie idzie przez host media albo coś po drodze zmienia nagłówek `Host` lub ścieżkę. |
 | Etap `transcode` w kółko „ponawianie” | `kubectl -n clipmind describe pod -l app.kubernetes.io/component=worker-heavy`: `OOMKilled` oznacza za mały limit pamięci (`workerHeavy.resources`). |
 | `worker-heavy` w CrashLoopBackOff przy starcie | Brak dostępu do Hugging Face przy pobieraniu modelu Whisper (pierwszy start) albo pełny `emptyDir` `/models`. |

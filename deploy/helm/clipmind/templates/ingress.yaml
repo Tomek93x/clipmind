@@ -1,7 +1,7 @@
 {{- if .Values.ingress.enabled }}
 {{- /*
 Two hosts: the app, and MinIO for presigned uploads, HLS segments and images. Traefik sets no
-request body limit; the entrypoint read timeout must allow a 10 MB part on a slow uplink
+request body limit; its default 60 s read timeout is kept, so upload parts are 5 MB
 (docs/deploy.md, "Traefik").
 */ -}}
 apiVersion: networking.k8s.io/v1
