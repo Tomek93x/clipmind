@@ -168,7 +168,7 @@ modeli nie są porównywalne.
 |---|---|---|
 | Koszt | płatny za token | darmowy |
 | Prywatność | dźwięk trafia do Google; informuje o tym strona prywatności | dźwięk nie opuszcza serwera |
-| Szybkość | ok. 1 min na 15-minutowy film, niezależnie od CPU | `base` na 2 CPU to kilka minut na 15 min nagrania; zajmuje kolejkę `heavy` |
+| Szybkość | ok. 1 min na 15-minutowy film, niezależnie od CPU | `base` na 2 CPU: zmierzone 1,5–2,5 min na 15 min nagrania; zajmuje kolejkę `heavy` |
 | Jakość i języki | zwykle lepsza, także interpunkcja | słabsza |
 | Zależność | limity API | brak |
 

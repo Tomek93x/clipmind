@@ -142,8 +142,15 @@ aplikacji: `CLIPMIND_LLM_REQUESTS_PER_IP_HOUR` (czat) i `CLIPMIND_UPLOADS_PER_IP
    ```
    Job migracji kolejkuje import czterech wykładów FOSDEM. Worker pobiera je z
    `video.fosdem.org` (lista dozwolonych adresów w `clipmind.demo.samples`) i przetwarza.
-   Transkod 15-minutowego wykładu 1080p na 2 CPU trwa kilkanaście minut, a filmy idą po kolei
-   (`max_jobs=1`).
+   Filmy idą po kolei (`max_jobs=1`).
+
+**Stan z 12.12.2026:** wdrożone (`sha-9fa4b13`), cztery wykłady demo przetworzone za pierwszym
+podejściem. Zmierzone na serwerze (limit 2 CPU):
+- transkod 1080p → 360/720/1080p, preset `superfast`: 13–17,5 min na wykład 13–16 min, czyli
+  ok. 1× czas filmu;
+- Whisper `base` (int8, 2 wątki): 1,5–2,5 min na wykład;
+- szczyt pamięci workera ciężkiego ok. 700 Mi (limit 1,5 Gi). Przy trwającym transkodzie
+  serwer miał 7,4 GB dostępnej pamięci.
 
 ## Aktualizacja i rollback
 
