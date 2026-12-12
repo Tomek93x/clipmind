@@ -57,6 +57,7 @@ services:
     env_file: [{path: .env, required: false}]
     environment: *app-env
     command: ["sh", "-c", "clipmind wait-for-db --migrated && arq clipmind.worker.LightWorker"]
+    healthcheck: {disable: true}  # the image healthcheck probes the API port
     depends_on: [api]
 
   worker-heavy:
@@ -64,6 +65,7 @@ services:
     env_file: [{path: .env, required: false}]
     environment: *app-env
     command: ["sh", "-c", "clipmind wait-for-db --migrated && arq clipmind.worker.HeavyWorker"]
+    healthcheck: {disable: true}
     volumes: [models:/models]
     depends_on: [api]
     # Same idea as the Kubernetes limits: transcoding must not starve the machine.

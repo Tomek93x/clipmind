@@ -65,10 +65,19 @@ def ago(value: datetime | None) -> str:
 def expires_in(value: datetime | None) -> str:
     if value is None:
         return ""
-    hours = (value - datetime.now(UTC)).total_seconds() / 3600
+    hours = int((value - datetime.now(UTC)).total_seconds() // 3600)
     if hours < 1:
         return "mniej niż godzinę"
-    return f"{int(hours)} godz."
+    return f"{hours} {hours_word(hours)}"
+
+
+def hours_word(n: int) -> str:
+    """Polish plural after "za": 1 godzinę, 2–4 godziny (but 12–14 godzin), 5+ godzin."""
+    if n == 1:
+        return "godzinę"
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return "godziny"
+    return "godzin"
 
 
 def tojson_script(value: Any) -> Markup:
