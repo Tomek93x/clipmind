@@ -88,3 +88,28 @@ async def db(migrated_db: str) -> AsyncIterator[AsyncSession]:
                 "RESTART IDENTITY CASCADE"
             )
         )
+
+
+def _docker_available() -> bool:
+    try:
+        import docker
+
+        docker.from_env().ping()
+    except Exception:
+        return False
+    return True
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Skip what the machine cannot run, except in CI where everything must run."""
+    if os.environ.get("CLIPMIND_REQUIRE_INTEGRATION") == "1":
+        return
+    import shutil
+
+    no_docker = not _docker_available() and any("integration" in i.keywords for i in items)
+    no_ffmpeg = shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None
+    for item in items:
+        if no_docker and "integration" in item.keywords:
+            item.add_marker(pytest.mark.skip(reason="Docker is not available"))
+        if no_ffmpeg and "ffmpeg" in item.keywords:
+            item.add_marker(pytest.mark.skip(reason="ffmpeg/ffprobe not on PATH"))
