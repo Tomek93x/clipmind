@@ -9,6 +9,7 @@ import os
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from typing import Any
 
 import pytest
 
@@ -165,3 +166,60 @@ async def storage(minio_endpoint: str) -> AsyncIterator[Storage]:
         await opened.ensure_bucket()
         yield opened
         await opened.delete_prefix("")
+
+
+@pytest.fixture
+async def app_client(
+    migrated_db: str, redis_url: str, minio_endpoint: str
+) -> AsyncIterator["AppClient"]:
+    """The whole FastAPI app (real Postgres, Redis, MinIO) with jobs captured, not run."""
+    import httpx
+
+    from clipmind.web.app import create_app
+
+    settings = Settings(
+        database_url=migrated_db,
+        redis_url=redis_url,
+        s3_endpoint_url=minio_endpoint,
+        s3_public_endpoint_url=minio_endpoint,
+        s3_bucket=f"app-{uuid.uuid4().hex[:12]}",
+        public_base_url="http://testserver",
+    )
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        jobs: list[tuple[uuid.UUID, str, str, int | None]] = []
+
+        async def enqueue(video_id: uuid.UUID, step: str, queue: str, defer: int | None) -> None:
+            jobs.append((video_id, step, queue, defer))
+
+        app.state.enqueue = enqueue
+        await app.state.redis.flushdb()
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as http:
+            yield AppClient(http, app, jobs)
+        await app.state.storage.delete_prefix("")
+    async with db_module.get_engine().begin() as conn:
+        await conn.execute(
+            text(
+                "TRUNCATE users, videos, pipeline_steps, transcripts, transcript_chunks "
+                "RESTART IDENTITY CASCADE"
+            )
+        )
+
+
+class AppClient:
+    def __init__(self, http: Any, app: Any, jobs: list[Any]) -> None:
+        self.http = http
+        self.app = app
+        self.jobs = jobs
+        self._csrf: str | None = None
+
+    async def csrf(self) -> dict[str, str]:
+        if self._csrf is None:
+            self._csrf = (await self.http.get("/api/session")).json()["csrf_token"]
+        return {"X-CSRF-Token": self._csrf}
+
+    @property
+    def storage(self) -> Storage:
+        storage: Storage = self.app.state.storage
+        return storage
