@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token }}">
+  {# htmx would otherwise inject a <style> tag, which the CSP (style-src 'self') blocks. #}
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false}'>
   <meta name="description" content="ClipMind – platforma wideo z AI: streaming HLS, transkrypcja, wyszukiwanie semantyczne i czat o filmie. Projekt portfolio.">
   <title>{% block title %}ClipMind{% endblock %}</title>
   <link rel="icon" href="{{ url_for('static', path='favicon.svg') }}" type="image/svg+xml">
