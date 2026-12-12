@@ -112,7 +112,11 @@ async def start_upload(
 
 @router.get("/uploads/{video_id}/parts")
 async def uploaded_parts(
-    video_id: uuid.UUID, db: DbSession, user: OptionalUser, storage: StorageDep
+    video_id: uuid.UUID,
+    db: DbSession,
+    user: OptionalUser,
+    storage: StorageDep,
+    settings: SettingsDep,
 ) -> dict[str, Any]:
     """What the server already has – the browser resumes from here after a reload."""
     video = await _owned_upload(db, video_id, user)
@@ -120,6 +124,7 @@ async def uploaded_parts(
     parts = await storage.list_parts(video.source_key, video.upload_id)
     return {
         "size": video.declared_size,
+        "part_size": video_service.part_size_for(video.declared_size, settings),
         "filename": video.original_filename,
         "parts": [{"number": p.number, "size": p.size} for p in parts],
     }
@@ -136,7 +141,7 @@ async def part_urls(
 ) -> dict[str, Any]:
     video = await _owned_upload(db, video_id, user)
     assert video.upload_id is not None
-    part_size = max(settings.upload_part_size, -(-video.declared_size // video_service.MAX_PARTS))
+    part_size = video_service.part_size_for(video.declared_size, settings)
     max_part = -(-video.declared_size // part_size)
     if any(n < 1 or n > max_part for n in body.parts):
         raise HTTPException(400, "Niepoprawny numer części.")

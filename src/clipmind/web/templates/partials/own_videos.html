@@ -1,0 +1,15 @@
+{# Own videos; polls itself while anything is still uploading or processing. #}
+{% set busy = own | selectattr('status.value', 'in', ['uploading', 'processing']) | list %}
+<div id="own-videos" class="mt-4" {% if busy %}hx-get="/library/own" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  {% if own %}
+  <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+    {% for video in own %}{% include "partials/video_card.html" %}{% endfor %}
+  </div>
+  {% else %}
+  <div class="card flex flex-col items-center gap-3 border-dashed px-6 py-12 text-center">
+    <p class="font-medium">Nie masz jeszcze własnych filmów.</p>
+    <p class="max-w-md text-sm text-slate-500 dark:text-slate-400">Wgraj krótkie nagranie (MP4, MOV, WebM, MKV). Gość: do 5 min i 200 MB, konto demo: do 15 min.</p>
+    <a href="/upload" class="btn-primary btn-sm mt-1">Wgraj film</a>
+  </div>
+  {% endif %}
+</div>

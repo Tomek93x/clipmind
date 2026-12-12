@@ -1,0 +1,15 @@
+.git
+.venv
+.idea
+.tools
+.mypy_cache
+.pytest_cache
+.ruff_cache
+node_modules
+**/__pycache__
+.env
+.env.*
+media
+docs/screenshots
+src/clipmind/web/static/app.css
+src/clipmind/web/static/vendor

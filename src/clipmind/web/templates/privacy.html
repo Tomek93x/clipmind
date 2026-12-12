@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Dane i prywatność – ClipMind{% endblock %}
+{% block content %}
+<section class="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+  <h1 class="text-2xl font-bold tracking-tight">Dane i prywatność</h1>
+  <div class="mt-6 space-y-4 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+    <p>ClipMind to projekt portfolio. Nie ma kont z hasłem: gość i konto demo istnieją tylko w ciasteczku sesji.</p>
+    <ul class="list-disc space-y-2 pl-5">
+      <li><strong>Pliki gości</strong> (film, warianty HLS, audio, transkrypcja, embeddingi) są usuwane automatycznie po {{ settings.guest_ttl_hours }} godzinach, konta demo po {{ settings.demo_user_ttl_hours }} godzinach. Film możesz też usunąć sam w każdej chwili.</li>
+      <li><strong>Przetwarzanie AI:</strong>
+        transkrypcja – {% if settings.effective_transcription_provider == 'gemini' %}Google Gemini (dźwięk filmu jest wysyłany do Google){% elif settings.effective_transcription_provider == 'whisper' %}lokalnie na serwerze (faster-whisper), dźwięk nie opuszcza serwera{% else %}tryb demonstracyjny bez modelu{% endif %};
+        streszczenia, embeddingi i czat – {% if settings.llm_provider == 'gemini' %}Google Gemini (fragmenty transkrypcji są wysyłane do Google){% else %}tryb demonstracyjny bez modelu{% endif %}.</li>
+      <li><strong>Adres IP</strong> służy wyłącznie do limitów zapytań (liczniki w Redisie wygasają po godzinie lub dobie) i nie jest zapisywany w bazie.</li>
+      <li><strong>Linki do plików</strong> są podpisane i wygasają po {{ (settings.signed_url_ttl_seconds / 3600) | round | int }} godzinach; link udostępniania możesz w każdej chwili wyłączyć.</li>
+    </ul>
+    <p>Wgrywaj tylko nagrania, do których masz prawa. Filmy demo pochodzą z oficjalnych archiwów na licencjach Creative Commons – przy każdym podano autora, źródło i licencję.</p>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="relative overflow-hidden border-b border-slate-200 dark:border-slate-800">
+  <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(60rem_30rem_at_70%_-10%,var(--color-brand-200),transparent)] opacity-70 dark:bg-[radial-gradient(60rem_30rem_at_70%_-10%,var(--color-brand-900),transparent)]"></div>
+  <div class="relative mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:py-24">
+    <div>
+      <p class="pill bg-white/70 text-brand-700 ring-brand-200 dark:bg-brand-950/60 dark:text-brand-200 dark:ring-brand-800">HLS · transkrypcja · RAG · pgvector</p>
+      <h1 class="mt-5 text-4xl font-bold tracking-tight text-balance sm:text-5xl">Filmy, które można <span class="text-brand-600 dark:text-brand-400">przeszukiwać i pytać</span></h1>
+      <p class="mt-5 max-w-xl text-lg text-slate-600 dark:text-slate-300">
+        Wgraj nagranie: ClipMind zakoduje je do streamingu adaptacyjnego, spisze transkrypcję ze znacznikami czasu,
+        przygotuje streszczenie, rozdziały i quiz, a potem odpowie na pytania o treść – zawsze ze wskazaniem momentu w filmie.
+      </p>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <form method="post" action="/demo-login">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="next" value="/library">
+          <button class="btn-primary px-5 py-2.5 text-base">Wypróbuj demo jednym kliknięciem</button>
+        </form>
+        <a href="/upload" class="btn-secondary px-5 py-2.5 text-base">Wgraj własny film</a>
+      </div>
+      <p class="mt-4 text-sm text-slate-500 dark:text-slate-400">Bez rejestracji. Pliki gości są usuwane po 24 godzinach.</p>
+    </div>
+    {% if samples %}
+    {% set hero = samples[0] %}
+    <a href="/v/{{ hero.id }}" class="group relative block">
+      <div class="absolute -inset-3 rounded-[1.75rem] bg-gradient-to-tr from-brand-500/30 to-amber-300/30 blur-2xl"></div>
+      <div class="relative overflow-hidden rounded-2xl shadow-2xl ring-1 ring-slate-900/10">
+        <img src="/v/{{ hero.id }}/poster.jpg" alt="" class="aspect-video w-full object-cover">
+        <div class="absolute inset-0 flex items-center justify-center bg-black/20 transition group-hover:bg-black/30">
+          <span class="flex h-16 w-16 items-center justify-center rounded-full bg-white/90 text-brand-700 shadow-lg transition group-hover:scale-105">
+            <svg class="ml-1 h-7 w-7" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z"/></svg>
+          </span>
+        </div>
+        <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-4 text-white">
+          <p class="text-xs text-white/70">Film demo · {{ hero.license }}</p>
+          <p class="font-semibold">{{ hero.title }}</p>
+        </div>
+      </div>
+    </a>
+    {% endif %}
+  </div>
+</section>
+
+<section class="mx-auto max-w-7xl px-4 py-14 sm:px-6">
+  <div class="flex items-end justify-between gap-4">
+    <div>
+      <h2 class="text-2xl font-bold tracking-tight">Filmy demo</h2>
+      <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Wykłady i prezentacje na licencjach Creative Commons – już przetworzone.</p>
+    </div>
+    <a href="/search?q=how+does+it+scale" class="btn-ghost btn-sm hidden sm:inline-flex">Przykładowe wyszukiwanie →</a>
+  </div>
+  <div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+    {% for video in samples %}{% include "partials/video_card.html" %}{% else %}
+    <p class="text-sm text-slate-500">Filmy demo są właśnie przetwarzane – zajrzyj za kilka minut.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="border-y border-slate-200 bg-white py-14 dark:border-slate-800 dark:bg-slate-900/40">
+  <div class="mx-auto max-w-7xl px-4 sm:px-6">
+    <h2 class="text-2xl font-bold tracking-tight">Co potrafi ClipMind</h2>
+    <div class="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      {% for icon, title, text in [
+        ("M4 6h16M4 12h10M4 18h7", "Streaming adaptacyjny", "HLS w jakościach 360p/720p/1080p dobranych do źródła; odtwarzacz sam przełącza jakość przy słabszym łączu."),
+        ("M12 4v16m-6-9 6-7 6 7", "Wznawialny upload", "Plik idzie w częściach prosto do magazynu S3. Zerwane połączenie? Wybierz plik ponownie i kontynuuj."),
+        ("M5 7h14M5 12h14M5 17h9", "Transkrypcja z czasem", "Każde zdanie ma znacznik czasu: kliknięcie przenosi do momentu, a napisy WebVTT powstają automatycznie."),
+        ("M4 19V5l8 6 8-6v14", "Rozdziały i quiz", "LLM przygotowuje streszczenie, rozdziały na osi czasu, tagi, kluczowe momenty i pytania kontrolne."),
+        ("m21 21-4.3-4.3M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14z", "Wyszukiwanie semantyczne", "Szukasz znaczenia, nie słów: wynik to konkretny moment filmu z podglądem klatki."),
+        ("M8 10h8M8 14h5M21 12c0 4.4-4 8-9 8-1.4 0-2.8-.3-4-.8L3 20l1.3-3.9C3.5 14.9 3 13.5 3 12c0-4.4 4-8 9-8s9 3.6 9 8z", "Czat o filmie", "Odpowiedzi strumieniowane na żywo, oparte na transkrypcji, z klikalnymi znacznikami czasu jako źródłami."),
+      ] %}
+      <div class="card p-5">
+        <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-950 dark:text-brand-300">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ icon }}"/></svg>
+        </span>
+        <h3 class="mt-4 font-semibold">{{ title }}</h3>
+        <p class="mt-1.5 text-sm text-slate-600 dark:text-slate-400">{{ text }}</p>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="mt-8 text-sm"><a href="/how-it-works" class="font-semibold text-brand-700 hover:underline dark:text-brand-300">Zobacz, jak działa potok przetwarzania →</a></p>
+  </div>
+</section>
+{% endblock %}

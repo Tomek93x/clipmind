@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Jak to działa – ClipMind{% endblock %}
+{% macro node(x, y, title, sub, kind="light") -%}
+<g transform="translate({{ x }} {{ y }})">
+  <rect width="170" height="58" rx="14" class="{{ 'fill-amber-50 stroke-amber-400 dark:fill-amber-950 dark:stroke-amber-700' if kind == 'heavy' else ('fill-emerald-50 stroke-emerald-400 dark:fill-emerald-950 dark:stroke-emerald-700' if kind == 'out' else 'fill-white stroke-brand-300 dark:fill-slate-900 dark:stroke-brand-700') }}" stroke-width="1.5"/>
+  <text x="85" y="25" text-anchor="middle" class="fill-slate-900 text-[14px] font-semibold dark:fill-white">{{ title }}</text>
+  <text x="85" y="44" text-anchor="middle" class="fill-slate-500 text-[11px] dark:fill-slate-400">{{ sub }}</text>
+</g>
+{%- endmacro %}
+{% block content %}
+<section class="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+  <h1 class="text-3xl font-bold tracking-tight">Jak to działa</h1>
+  <p class="mt-2 max-w-3xl text-slate-600 dark:text-slate-300">
+    Każdy wgrany film przechodzi przez potok zadań w tle. Każdy etap to osobne zadanie w kolejce
+    (Redis + arq) z własnym statusem, licznikiem prób i postępem, który widać na żywo w przeglądarce.
+  </p>
+
+  <figure class="card mt-8 overflow-x-auto p-4 sm:p-6">
+    <svg viewBox="0 0 990 400" class="min-w-[760px]" role="img" aria-labelledby="diagram-title">
+      <title id="diagram-title">Potok przetwarzania: upload, probe, transkodowanie HLS równolegle z ekstrakcją audio, transkrypcją, analizą LLM i embeddingami</title>
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 10 5 0 10z" class="fill-slate-400 dark:fill-slate-500"/>
+        </marker>
+      </defs>
+      <g class="stroke-slate-400 dark:stroke-slate-500" stroke-width="1.6" fill="none" marker-end="url(#arrow)">
+        <path d="M180 211 H206"/>
+        <path d="M376 200 C 400 200, 400 99, 424 99"/>
+        <path d="M376 222 C 400 222, 400 299, 424 299"/>
+        <path d="M594 99 H 796"/>
+        <path d="M594 299 H 616"/>
+        <path d="M786 290 C 800 290, 800 219, 812 219"/>
+        <path d="M786 308 C 800 308, 800 349, 812 349"/>
+      </g>
+      {{ node(10, 182, "Upload", "multipart → MinIO", "out") }}
+      {{ node(208, 182, "probe", "ffprobe, format, limity") }}
+      {{ node(426, 70, "transcode", "ffmpeg → HLS, sprite", "heavy") }}
+      {{ node(426, 270, "audio", "Opus 16 kHz mono") }}
+      {{ node(618, 270, "transcribe", "Gemini / Whisper") }}
+      {{ node(814, 190, "analyze", "LLM: rozdziały, quiz") }}
+      {{ node(814, 320, "embed", "pgvector (HNSW)") }}
+      {{ node(798, 70, "Odtwarzacz", "hls.js, VTT, rozdziały", "out") }}
+      <g class="text-[11px]">
+        <rect x="10" y="20" width="12" height="12" rx="3" class="fill-white stroke-brand-300 dark:fill-slate-900 dark:stroke-brand-700"/>
+        <text x="28" y="30" class="fill-slate-600 dark:fill-slate-300">kolejka lekka (kilka zadań naraz)</text>
+        <rect x="230" y="20" width="12" height="12" rx="3" class="fill-amber-50 stroke-amber-400 dark:fill-amber-950 dark:stroke-amber-700"/>
+        <text x="248" y="30" class="fill-slate-600 dark:fill-slate-300">kolejka ciężka (1 zadanie, limit CPU/RAM)</text>
+      </g>
+    </svg>
+    <figcaption class="mt-3 text-xs text-slate-500 dark:text-slate-400">Transkodowanie i ścieżka AI biegną równolegle. Film można oglądać, gdy skończy się <code>transcode</code>; błąd etapu AI nie ukrywa filmu.</figcaption>
+  </figure>
+
+  <div class="mt-10 grid gap-5 md:grid-cols-2">
+    {% for title, body in [
+      ("1. Upload wznawialny", "Przeglądarka dzieli plik na części po 10 MB i wysyła je równolegle prosto do MinIO (S3 multipart) przez podpisane, wygasające adresy. API nie przepuszcza bajtów filmu. Po przerwie serwer zwraca listę części, które już ma – wysyłane są tylko brakujące."),
+      ("2. probe", "Sprawdzenie sygnatury pliku (MP4/MOV/WebM/MKV), ffprobe: długość, rozdzielczość, obrót, ścieżka audio. Limit długości zależy od konta (gość 5 min, demo 15 min). Zły plik kończy etap od razu – bez ponawiania."),
+      ("3. transcode (kolejka ciężka)", "Jedno wywołanie ffmpeg koduje wszystkie warianty HLS (360p/720p/1080p, nigdy powyżej źródła) z klatką kluczową co 2 s i segmentami 6 s. Do tego miniatura i sprite – siatka klatek do podglądu na pasku odtwarzania. Worker ma twardy limit CPU i RAM w Kubernetesie i bierze jedno zadanie naraz."),
+      ("4. audio → transcribe", "Ścieżka dźwiękowa jako Opus 16 kHz mono (ok. 4 MB na 15 minut). Transkrypcja przez Gemini (audio w częściach po 5 min) albo lokalnie przez faster-whisper na CPU. Wynik: zdania ze znacznikami czasu – z nich powstają też napisy WebVTT."),
+      ("5. analyze", "LLM dostaje transkrypcję jako dane w znacznikach <fragment> (zneutralizowane i oznaczone, jeśli wyglądają na polecenia) i zwraca JSON: streszczenie, rozdziały, tagi, kluczowe momenty i quiz. Czasy są przycinane do długości filmu."),
+      ("6. embed", "Transkrypcja dzielona na okna całych zdań (ok. 30–60 s, z zakładką), embeddingi trafiają do PostgreSQL z pgvector (indeks HNSW, odległość kosinusowa). Na tym działa wyszukiwanie momentów i czat RAG."),
+    ] %}
+    <div class="card p-5"><h2 class="font-semibold">{{ title }}</h2><p class="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{{ body }}</p></div>
+    {% endfor %}
+  </div>
+
+  <h2 class="mt-12 text-xl font-bold tracking-tight">Niezawodność i bezpieczeństwo</h2>
+  <ul class="mt-4 grid gap-3 text-sm text-slate-600 md:grid-cols-2 dark:text-slate-300">
+    <li class="card p-4"><strong class="text-slate-900 dark:text-white">Ponawianie z backoffem.</strong> Błąd przejściowy (sieć, limit API) – etap wraca do kolejki po 5 s, 20 s, 80 s. Po wyczerpaniu prób etapy zależne są pomijane, a właściciel może ponowić etap jednym kliknięciem.</li>
+    <li class="card p-4"><strong class="text-slate-900 dark:text-white">Bez wyścigów.</strong> Przejścia stanów blokują wiersz filmu (<code>SELECT … FOR UPDATE</code>), zadania trafiają do kolejki dopiero po commicie, a duplikaty są ignorowane.</li>
+    <li class="card p-4"><strong class="text-slate-900 dark:text-white">Podpisane linki.</strong> Bucket jest prywatny. Playlisty HLS są przepisywane przez API przy każdym żądaniu: segmenty dostają podpisane adresy ważne 2 godziny.</li>
+    <li class="card p-4"><strong class="text-slate-900 dark:text-white">Prompt injection.</strong> Transkrypcja to dane: separacja w znacznikach, neutralizacja, oznaczanie podejrzanych fragmentów, usuwanie linków z odpowiedzi i weryfikacja znaczników czasu względem źródeł.</li>
+    <li class="card p-4"><strong class="text-slate-900 dark:text-white">Limity.</strong> Uploady i pytania do LLM ograniczone na adres IP; magazyn ma globalny limit miejsca; pliki gości są usuwane po 24 h.</li>
+    <li class="card p-4"><strong class="text-slate-900 dark:text-white">Licencje.</strong> Filmy demo pochodzą z oficjalnych archiwów na licencjach Creative Commons – źródło i licencja są przy każdym filmie.</li>
+  </ul>
+</section>
+{% endblock %}

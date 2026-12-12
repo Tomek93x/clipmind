@@ -1,0 +1,14 @@
+{
+  "name": "clipmind-assets",
+  "private": true,
+  "description": "Front-end build only: Tailwind CSS, htmx and hls.js (built inside the Docker image).",
+  "scripts": {
+    "build": "tailwindcss -i src/clipmind/web/static/src/app.css -o src/clipmind/web/static/app.css --minify && node scripts/copy-vendor.mjs"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "tailwindcss": "4.3.5",
+    "htmx.org": "2.0.11",
+    "hls.js": "1.7.5"
+  }
+}

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pl" class="h-full">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <meta name="description" content="ClipMind – platforma wideo z AI: streaming HLS, transkrypcja, wyszukiwanie semantyczne i czat o filmie. Projekt portfolio.">
+  <title>{% block title %}ClipMind{% endblock %}</title>
+  <link rel="icon" href="{{ url_for('static', path='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}?v={{ version }}">
+  <script src="{{ url_for('static', path='theme.js') }}"></script>
+  <script src="{{ url_for('static', path='vendor/htmx.min.js') }}" defer></script>
+  <script src="{{ url_for('static', path='app.js') }}?v={{ version }}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body class="flex min-h-full flex-col" hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+<a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 btn-primary">Przejdź do treści</a>
+
+{% if user and user.kind.value != 'system' %}
+<div class="border-b border-brand-200 bg-brand-50 text-brand-900 dark:border-brand-900 dark:bg-brand-950 dark:text-brand-100">
+  <p class="mx-auto max-w-7xl px-4 py-1.5 text-center text-xs sm:px-6">
+    {% if user.kind.value == 'guest' %}Jesteś gościem: filmy do 5 min i 200 MB.{% else %}Konto demo: filmy do 15 min.{% endif %}
+    Twoje pliki i dane zostaną usunięte za {{ user.expires_at | expires_in }}.
+  </p>
+</div>
+{% endif %}
+
+<header class="sticky top-0 z-30 border-b border-slate-200 bg-white/85 backdrop-blur dark:border-slate-800 dark:bg-slate-950/85">
+  <div class="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6">
+    <a href="/" class="flex items-center gap-2.5 font-semibold tracking-tight">
+      <img src="{{ url_for('static', path='favicon.svg') }}" alt="" class="h-8 w-8">
+      <span class="text-lg">ClipMind</span>
+    </a>
+    <nav class="ml-4 hidden items-center gap-1 md:flex" aria-label="Główna nawigacja">
+      <a href="/library" class="nav-link {{ 'nav-link-active' if path.startswith('/library') }}">Biblioteka</a>
+      <a href="/upload" class="nav-link {{ 'nav-link-active' if path == '/upload' }}">Wgraj film</a>
+      <a href="/how-it-works" class="nav-link {{ 'nav-link-active' if path == '/how-it-works' }}">Jak to działa</a>
+    </nav>
+    <form action="/search" method="get" role="search" class="ml-auto hidden w-full max-w-xs lg:block">
+      <label for="global-q" class="sr-only">Szukaj we wszystkich filmach</label>
+      <div class="relative">
+        <svg class="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="global-q" name="q" value="{{ query or '' }}" class="input pl-9" placeholder="Szukaj momentu we wszystkich filmach…" autocomplete="off">
+      </div>
+    </form>
+    <div class="ml-auto flex items-center gap-1.5 lg:ml-2">
+      <a href="/search" class="btn-ghost h-9 w-9 !p-0 lg:hidden" aria-label="Szukaj">
+        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      </a>
+      <button type="button" class="btn-ghost h-9 w-9 !p-0" data-theme-toggle aria-label="Przełącz tryb jasny/ciemny" title="Tryb jasny/ciemny">
+        <svg class="h-5 w-5 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="hidden h-5 w-5 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/></svg>
+      </button>
+      {% if user and user.kind.value == 'demo' %}
+      <form method="post" action="/logout" class="hidden sm:block">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn-ghost btn-sm">Wyloguj</button>
+      </form>
+      {% else %}
+      <form method="post" action="/demo-login" class="hidden sm:block">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="next" value="{{ path }}">
+        <button class="btn-primary btn-sm">Zaloguj demo</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  <nav class="flex gap-1 overflow-x-auto border-t border-slate-200 px-4 py-2 md:hidden dark:border-slate-800" aria-label="Nawigacja mobilna">
+    <a href="/library" class="nav-link {{ 'nav-link-active' if path.startswith('/library') }}">Biblioteka</a>
+    <a href="/upload" class="nav-link {{ 'nav-link-active' if path == '/upload' }}">Wgraj</a>
+    <a href="/how-it-works" class="nav-link {{ 'nav-link-active' if path == '/how-it-works' }}">Jak to działa</a>
+    {% if not user or user.kind.value != 'demo' %}
+    <form method="post" action="/demo-login" class="ml-auto"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="nav-link text-brand-700 dark:text-brand-300">Demo</button></form>
+    {% endif %}
+  </nav>
+</header>
+
+<main id="main" class="flex-1">
+  {% block content %}{% endblock %}
+</main>
+
+<div id="toasts" class="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col gap-2" aria-live="polite"></div>
+
+<footer class="mt-16 border-t border-slate-200 dark:border-slate-800">
+  <div class="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:text-slate-400">
+    <p>ClipMind – projekt portfolio. Filmy demo na licencjach Creative Commons, z podanym źródłem.</p>
+    <p class="flex flex-wrap gap-4">
+      <a class="hover:underline" href="/how-it-works">Jak to działa</a>
+      <a class="hover:underline" href="/privacy">Dane i prywatność</a>
+      <a class="hover:underline" href="https://github.com/Tomek93x/clipmind" rel="noopener">Kod na GitHubie</a>
+    </p>
+  </div>
+</footer>
+{% block scripts %}{% endblock %}
+</body>
+</html>

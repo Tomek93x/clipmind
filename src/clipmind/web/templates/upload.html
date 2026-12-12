@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Wgraj film – ClipMind{% endblock %}
+{% block content %}
+<section class="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+  <h1 class="text-2xl font-bold tracking-tight">Wgraj film</h1>
+  <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+    Plik trafia w częściach prosto do magazynu – przerwane wgrywanie można wznowić, wybierając ten sam plik.
+  </p>
+
+  <div class="mt-6 grid gap-3 sm:grid-cols-3">
+    <div class="card p-4"><p class="text-xs text-slate-500 dark:text-slate-400">Formaty</p><p class="mt-1 font-semibold">MP4, MOV, WebM, MKV</p></div>
+    <div class="card p-4"><p class="text-xs text-slate-500 dark:text-slate-400">Maks. długość</p><p class="mt-1 font-semibold">{{ max_duration | ts }} min</p></div>
+    <div class="card p-4"><p class="text-xs text-slate-500 dark:text-slate-400">Maks. rozmiar</p><p class="mt-1 font-semibold">{{ max_bytes | filesize }}</p></div>
+  </div>
+  {% if not user or user.kind.value == 'guest' %}
+  <p class="mt-3 text-sm text-slate-600 dark:text-slate-300">
+    Chcesz wgrać dłuższy film (do 15 min)?
+    <button form="demo-login-form" class="font-semibold text-brand-700 hover:underline dark:text-brand-300">Zaloguj się do demo</button> – jednym kliknięciem, bez rejestracji.
+  </p>
+  <form id="demo-login-form" method="post" action="/demo-login" hidden><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="next" value="/upload"></form>
+  {% endif %}
+
+  <div id="resume-banner" class="mt-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100" hidden>
+    Masz niedokończone wgrywanie pliku <strong data-resume-name></strong>. Wybierz ten sam plik, aby kontynuować od miejsca przerwania.
+  </div>
+
+  <form id="upload-form" class="mt-6 space-y-5"
+        data-max-bytes="{{ max_bytes }}" data-max-duration="{{ max_duration }}" data-guest="{{ 'true' if not user or user.kind.value == 'guest' else 'false' }}">
+    <label id="dropzone" for="file" class="card flex cursor-pointer flex-col items-center justify-center gap-3 border-2 border-dashed px-6 py-14 text-center transition hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-brand-950/30">
+      <span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-700 dark:bg-brand-950 dark:text-brand-300">
+        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+      </span>
+      <span class="font-semibold">Przeciągnij plik tutaj albo kliknij, aby wybrać</span>
+      <span class="text-sm text-slate-500 dark:text-slate-400" data-file-info>Tylko filmy, do których masz prawa (własne albo na licencji CC).</span>
+      <input id="file" name="file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.webm,.mkv,.m4v" class="sr-only">
+    </label>
+
+    <div>
+      <label for="title" class="label">Tytuł (opcjonalnie)</label>
+      <input id="title" name="title" maxlength="200" class="input" placeholder="Domyślnie nazwa pliku">
+    </div>
+
+    <label class="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-300">
+      <input type="checkbox" required class="mt-1 rounded border-slate-300" id="rights">
+      <span>Potwierdzam, że mam prawo do tego nagrania. Rozumiem, że
+        {% if settings.llm_provider == 'gemini' or settings.effective_transcription_provider == 'gemini' %}jego dźwięk i transkrypcja zostaną przetworzone przez Google Gemini, a {% endif %}
+        plik i dane zostaną automatycznie usunięte.</span>
+    </label>
+
+    <p id="upload-error" role="alert" class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-100" hidden></p>
+
+    <div id="upload-progress" class="card p-5" hidden>
+      <div class="flex items-center justify-between text-sm">
+        <span class="font-medium" data-progress-label>Wgrywanie…</span>
+        <span class="font-mono text-xs text-slate-500" data-progress-stats></span>
+      </div>
+      <div class="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+        <div class="bar rounded-full bg-gradient-to-r from-brand-500 to-brand-400" data-progress-bar></div>
+      </div>
+      <div class="mt-4 flex gap-2">
+        <button type="button" class="btn-secondary btn-sm" data-pause>Wstrzymaj</button>
+        <button type="button" class="btn-secondary btn-sm" data-resume hidden>Wznów</button>
+        <button type="button" class="btn-danger btn-sm ml-auto" data-cancel>Anuluj</button>
+      </div>
+    </div>
+
+    <button type="submit" class="btn-primary w-full py-2.5 sm:w-auto" data-submit disabled>Wgraj i przetwórz</button>
+  </form>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='upload.js') }}?v={{ version }}" defer></script>{% endblock %}

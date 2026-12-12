@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}{{ video.title }} – ClipMind{% endblock %}
+{% block head %}<script src="{{ url_for('static', path='vendor/hls.min.js') }}" defer></script>{% endblock %}
+{% block content %}
+<script type="application/json" id="video-data">{{ data | json_script }}</script>
+<section class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
+  <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+    <div class="min-w-0">
+      {% if ready %}
+      <div class="player group" id="player" tabindex="-1">
+        <video id="video" playsinline preload="metadata" poster="{{ data.poster }}">
+          <track kind="subtitles" src="{{ data.subtitles }}" srclang="{{ video.language or 'en' }}" label="Transkrypcja">
+        </video>
+        <button type="button" class="absolute inset-0 flex items-center justify-center" data-big-play aria-label="Odtwórz">
+          <span class="flex h-16 w-16 items-center justify-center rounded-full bg-white/90 text-brand-700 shadow-xl transition hover:scale-105">
+            <svg class="ml-1 h-7 w-7" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z"/></svg>
+          </span>
+        </button>
+        <div class="controls absolute inset-x-0 bottom-0 px-3 pt-10 pb-2">
+          <div class="timeline" data-timeline role="slider" tabindex="0" aria-label="Pozycja w filmie" aria-valuemin="0" aria-valuemax="{{ video.duration_s | int }}" aria-valuenow="0">
+            <div class="track" data-track></div>
+            <div class="thumb" data-thumb></div>
+            <div class="preview" data-preview hidden>
+              <div class="frame" data-preview-frame></div>
+              <p class="mt-1 text-xs font-medium text-white drop-shadow" data-preview-chapter></p>
+              <p class="font-mono text-xs text-white drop-shadow" data-preview-time></p>
+            </div>
+          </div>
+          <div class="mt-1 flex items-center gap-1">
+            <button type="button" class="ctrl" data-play aria-label="Odtwórz / pauza (spacja)">
+              <svg class="h-5 w-5" data-icon-play viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z"/></svg>
+              <svg class="h-5 w-5" data-icon-pause hidden viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+            </button>
+            <button type="button" class="ctrl" data-back aria-label="10 s wstecz (J)">
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg>
+            </button>
+            <button type="button" class="ctrl" data-forward aria-label="10 s do przodu (L)">
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8m0-5v5h-5"/></svg>
+            </button>
+            <button type="button" class="ctrl" data-mute aria-label="Wycisz (M)">
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path data-waves d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+            </button>
+            <input type="range" min="0" max="1" step="0.05" value="1" class="hidden w-20 accent-brand-400 sm:block" data-volume aria-label="Głośność">
+            <span class="ml-2 font-mono text-xs text-white/90" data-time>00:00 / {{ video.duration_s | ts }}</span>
+            <span class="ml-3 hidden truncate text-xs text-white/70 md:inline" data-current-chapter></span>
+            <div class="relative ml-auto">
+              <button type="button" class="ctrl font-mono text-xs" data-speed-btn aria-haspopup="true" aria-label="Prędkość">1×</button>
+              <div class="ctrl-menu" data-speed-menu hidden role="menu">
+                {% for s in [0.75, 1, 1.25, 1.5, 2] %}<button type="button" role="menuitemradio" data-speed="{{ s }}" aria-checked="{{ 'true' if s == 1 else 'false' }}">{{ s }}×</button>{% endfor %}
+              </div>
+            </div>
+            <button type="button" class="ctrl font-semibold text-xs" data-cc aria-pressed="false" aria-label="Napisy (C)">CC</button>
+            <div class="relative">
+              <button type="button" class="ctrl" data-quality-btn aria-haspopup="true" aria-label="Jakość">
+                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+                <span class="text-[10px] font-semibold" data-quality-label>Auto</span>
+              </button>
+              <div class="ctrl-menu" data-quality-menu hidden role="menu"></div>
+            </div>
+            <button type="button" class="ctrl" data-fullscreen aria-label="Pełny ekran (F)">
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      {% else %}
+      <div class="relative aspect-video overflow-hidden rounded-2xl bg-gradient-to-br from-brand-950 via-slate-900 to-slate-950 p-6 text-white shadow-lg">
+        <div class="flex h-full flex-col justify-center">
+          {% if video.status.value == 'failed' %}
+          <p class="text-sm font-semibold text-rose-300">Przetwarzanie nie powiodło się</p>
+          <p class="mt-2 max-w-lg text-lg">{{ video.error or 'Spróbuj ponownie albo wgraj inny plik.' }}</p>
+          {% else %}
+          <p class="text-sm font-semibold text-brand-200" data-processing-title>Przetwarzanie filmu…</p>
+          <p class="mt-2 max-w-lg text-white/80">Postęp każdego etapu widać na żywo obok. Odtwarzacz pojawi się, gdy transkodowanie się zakończy – możesz zostawić tę stronę otwartą.</p>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="mt-5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <h1 class="text-xl font-bold tracking-tight sm:text-2xl">{{ video.title }}</h1>
+          {% if is_owner and not video.is_sample %}
+          <div class="flex gap-2">
+            {% if ready %}<button type="button" class="btn-secondary btn-sm" data-share data-shared="{{ 'true' if video.share_token else 'false' }}" data-share-url="{{ share_url or '' }}">{{ 'Link udostępniania' if video.share_token else 'Udostępnij' }}</button>{% endif %}
+            <button type="button" class="btn-danger btn-sm" data-delete>Usuń</button>
+          </div>
+          {% endif %}
+        </div>
+        <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          {% if video.duration_s %}{{ video.duration_s | ts }}{% endif %}
+          {% if video.width %} · {{ video.width }}×{{ video.height }}{% endif %}
+          {% if video.renditions %} · {{ video.renditions | map(attribute='name') | join(', ') }}{% endif %}
+          {% if video.language %} · język: {{ video.language }}{% endif %}
+        </p>
+        {% if video.tags %}
+        <div class="mt-3 flex flex-wrap gap-1.5">
+          {% for tag in video.tags %}<a href="/search?q={{ tag | urlencode }}" class="rounded-lg bg-slate-100 px-2 py-0.5 text-xs text-slate-700 hover:bg-brand-50 hover:text-brand-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-brand-950">#{{ tag }}</a>{% endfor %}
+        </div>
+        {% endif %}
+        {% if video.is_sample %}
+        <div class="mt-4 rounded-xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
+          <p class="font-medium">Źródło i licencja</p>
+          <p class="mt-1 text-slate-600 dark:text-slate-300">{{ video.attribution }}.
+            Licencja: <a href="{{ video.license_url }}" class="font-medium text-brand-700 hover:underline dark:text-brand-300" rel="noopener license">{{ video.license }}</a>.
+            Oryginał: <a href="{{ video.source_url }}" class="text-brand-700 hover:underline dark:text-brand-300" rel="noopener">{{ video.source_url | replace('https://', '') | truncate(60) }}</a>.
+            Film został przekodowany (HLS), a transkrypcja, streszczenie i rozdziały wygenerowane automatycznie.</p>
+        </div>
+        {% endif %}
+        {% if video.summary %}
+        <div class="mt-5">
+          <h2 class="text-sm font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">Streszczenie</h2>
+          <p class="mt-2 leading-relaxed text-slate-700 dark:text-slate-300">{{ video.summary }}</p>
+        </div>
+        {% endif %}
+        {% if key_moments %}
+        <div class="mt-6">
+          <h2 class="text-sm font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">Kluczowe momenty</h2>
+          <ul class="mt-3 grid gap-3 sm:grid-cols-2">
+            {% for m in key_moments %}
+            <li>
+              <button type="button" class="card flex w-full gap-3 p-3 text-left hover:border-brand-300 dark:hover:border-brand-700" data-seek="{{ m.time }}">
+                <span class="frame-tile h-[54px] w-24 shrink-0 rounded-lg" data-tile-at="{{ m.time }}"></span>
+                <span class="min-w-0">
+                  <span class="ts-link">{{ m.time | ts }}</span>
+                  <span class="mt-1 block text-sm font-medium">{{ m.title }}</span>
+                  <span class="block text-xs text-slate-500 dark:text-slate-400">{{ m.description | truncate(110) }}</span>
+                </span>
+              </button>
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <aside class="min-w-0">
+      {% if not ready or (is_owner and has_failed_steps) %}
+      <div class="card mb-6">
+        <div class="card-header"><h2 class="card-title">Potok przetwarzania</h2><span class="text-xs text-slate-500" data-live-dot>na żywo</span></div>
+        <div class="p-4">{% include "partials/steps.html" %}</div>
+      </div>
+      {% endif %}
+      {% if ready %}
+      <div class="card flex h-[calc(100vh-7rem)] max-h-[760px] min-h-[480px] flex-col lg:sticky lg:top-20">
+        <div class="flex overflow-x-auto border-b border-slate-200 px-2 dark:border-slate-800" role="tablist">
+          <button class="tab" role="tab" aria-selected="true" data-tab="transcript">Transkrypcja</button>
+          <button class="tab" role="tab" aria-selected="false" data-tab="chapters">Rozdziały</button>
+          <button class="tab" role="tab" aria-selected="false" data-tab="chat">Czat</button>
+          <button class="tab" role="tab" aria-selected="false" data-tab="quiz">Quiz</button>
+          <button class="tab" role="tab" aria-selected="false" data-tab="search">Szukaj</button>
+        </div>
+        <div class="min-h-0 flex-1 overflow-hidden">
+          <div class="flex h-full flex-col" data-panel="transcript">
+            <div class="flex items-center gap-2 border-b border-slate-100 p-2 dark:border-slate-800">
+              <input type="search" class="input py-1.5 text-xs" placeholder="Filtruj transkrypcję…" data-transcript-filter aria-label="Filtruj transkrypcję">
+              <label class="flex shrink-0 items-center gap-1 text-xs text-slate-500"><input type="checkbox" checked data-follow class="rounded"> Śledź</label>
+            </div>
+            <div class="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2" data-transcript></div>
+          </div>
+          <div class="h-full overflow-y-auto p-3" data-panel="chapters" hidden><ol class="space-y-1" data-chapters></ol></div>
+          <div class="flex h-full flex-col" data-panel="chat" hidden>
+            <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-3" data-chat-log>
+              <div class="chat-bubble-bot">Zapytaj o cokolwiek z tego filmu. Każda odpowiedź wskaże momenty, na których się opiera – kliknij znacznik czasu, by przejść do fragmentu.</div>
+              <div class="flex flex-wrap gap-1.5" data-suggestions>
+                {% for q in suggestions %}<button type="button" class="rounded-full border border-slate-200 px-2.5 py-1 text-xs text-slate-600 hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:text-slate-300" data-suggest>{{ q }}</button>{% endfor %}
+              </div>
+            </div>
+            <form class="flex gap-2 border-t border-slate-200 p-3 dark:border-slate-800" data-chat-form>
+              <label for="chat-q" class="sr-only">Pytanie o film</label>
+              <input id="chat-q" name="question" maxlength="500" required autocomplete="off" class="input" placeholder="Np. o czym jest ten wykład?">
+              <button class="btn-primary shrink-0" data-chat-send>Wyślij</button>
+            </form>
+          </div>
+          <div class="h-full overflow-y-auto p-3" data-panel="quiz" hidden><div class="space-y-4" data-quiz></div></div>
+          <div class="flex h-full flex-col" data-panel="search" hidden>
+            <form class="flex gap-2 border-b border-slate-100 p-3 dark:border-slate-800" data-search-form>
+              <input name="q" class="input" placeholder="Szukaj znaczenia w tym filmie…" required maxlength="300" aria-label="Szukaj w filmie">
+              <button class="btn-secondary shrink-0">Szukaj</button>
+            </form>
+            <div class="min-h-0 flex-1 space-y-2 overflow-y-auto p-3" data-search-results>
+              <p class="text-sm text-slate-500 dark:text-slate-400">Wyszukiwanie semantyczne: wpisz pytanie albo temat, a pokażę momenty, w których o tym mowa.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+    </aside>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='player.js') }}?v={{ version }}" defer></script>{% endblock %}

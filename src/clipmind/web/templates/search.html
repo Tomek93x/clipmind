@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Szukaj: ' ~ query if query else 'Szukaj' }} – ClipMind{% endblock %}
+{% block content %}
+<section class="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+  <h1 class="text-2xl font-bold tracking-tight">Wyszukiwanie semantyczne</h1>
+  <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Szuka znaczenia we wszystkich filmach demo i Twoich filmach. Wynik to konkretny moment z podglądem klatki.</p>
+  <form action="/search" method="get" class="mt-6 flex gap-2" role="search"
+        hx-get="/search/results" hx-target="#results" hx-push-url="/search" hx-indicator="#search-spinner" hx-trigger="submit">
+    <label for="q" class="sr-only">Zapytanie</label>
+    <input id="q" name="q" value="{{ query or '' }}" required maxlength="300" class="input text-base" placeholder="Np. jak skalować bazę danych, czym jest RAG…" autofocus>
+    <button class="btn-primary shrink-0">Szukaj <span id="search-spinner" class="htmx-indicator h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"></span></button>
+  </form>
+  <div class="mt-3 flex flex-wrap gap-1.5 text-xs">
+    {% for q in examples %}<a href="/search?q={{ q | urlencode }}" class="rounded-full border border-slate-200 px-2.5 py-1 text-slate-600 hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:text-slate-300">{{ q }}</a>{% endfor %}
+  </div>
+  <div id="results" class="mt-8">{% if query %}{% include "partials/search_results.html" %}{% endif %}</div>
+</section>
+{% endblock %}

@@ -23,7 +23,7 @@ from clipmind.db import get_engine
 from clipmind.logging_setup import configure_logging
 from clipmind.services.limits import RateLimiter
 from clipmind.storage import Storage
-from clipmind.web import routes_api, routes_media
+from clipmind.web import routes_api, routes_media, routes_pages
 from clipmind.worker import make_enqueue, make_publish
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -52,6 +52,16 @@ def security_headers(settings: Settings) -> dict[str, str]:
             "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         ),
     }
+
+
+def wants_html(request: Request) -> bool:
+    """Page navigations get an HTML error page; API, media and HTMX requests get JSON."""
+    path = request.url.path
+    if path.startswith(("/api/", "/static/")) or request.headers.get("HX-Request"):
+        return False
+    if path.startswith("/v/") and path.count("/") > 2:  # /v/<id>/hls/…, /chat, /events
+        return False
+    return "text/html" in request.headers.get("accept", "")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -118,10 +128,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(routes_api.router)
     app.include_router(routes_media.router)
+    app.include_router(routes_pages.router)
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> Response:
         message = exc.detail if isinstance(exc.detail, str) else "Wystąpił błąd."
+        if wants_html(request):
+            from clipmind.web.templating import render
+
+            if exc.status_code == 404 and message == "Not Found":
+                message = "Nie ma takiej strony."
+            return render(
+                request,
+                "error.html",
+                {"status": exc.status_code, "message": message},
+                status=exc.status_code,
+            )
         return JSONResponse({"detail": message}, status_code=exc.status_code)
 
     @app.exception_handler(RequestValidationError)

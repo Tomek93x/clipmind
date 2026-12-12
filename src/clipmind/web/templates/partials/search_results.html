@@ -1,0 +1,29 @@
+{# Search hits: one moment per card, with the sprite tile of that moment as a preview. #}
+{% if error %}
+<p class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">{{ error }}</p>
+{% elif not hits %}
+<p class="text-sm text-slate-500 dark:text-slate-400">Brak trafień dla „{{ query }}”. Spróbuj opisać temat innymi słowami.</p>
+{% else %}
+<p class="mb-4 text-sm text-slate-500 dark:text-slate-400">{{ hits | length }} {{ 'moment' if hits | length == 1 else 'momentów' }} dla „{{ query }}”</p>
+<ul class="space-y-3">
+  {% for hit in hits %}
+  <li>
+    <a href="/v/{{ hit.video_id }}?t_start={{ hit.start | int }}" class="card group flex gap-4 p-3 hover:border-brand-300 dark:hover:border-brand-700">
+      <span class="relative shrink-0">
+        {% if hit.sprite %}
+        <span class="frame-tile block h-[90px] w-40 rounded-lg" data-sprite="/v/{{ hit.video_id }}/sprite.jpg" data-x="{{ hit.tile[0] }}" data-y="{{ hit.tile[1] }}"></span>
+        {% else %}
+        <span class="block h-[90px] w-40 rounded-lg bg-slate-200 dark:bg-slate-800"></span>
+        {% endif %}
+        <span class="absolute right-1.5 bottom-1.5 rounded bg-black/75 px-1 font-mono text-[11px] text-white">{{ hit.label }}</span>
+      </span>
+      <span class="min-w-0 py-0.5">
+        <span class="block text-sm font-semibold group-hover:text-brand-700 dark:group-hover:text-brand-300">{{ hit.video_title }}</span>
+        <span class="mt-1 line-clamp-3 block text-sm text-slate-600 dark:text-slate-300">{{ hit.text }}</span>
+        <span class="mt-1.5 inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400"><span class="ts-link">▶ {{ hit.label }}</span> trafność {{ (hit.score * 100) | round | int }}%</span>
+      </span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

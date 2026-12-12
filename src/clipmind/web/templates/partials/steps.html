@@ -1,0 +1,24 @@
+{# Pipeline steps with live progress (updated by player.js from the SSE stream). #}
+<ol class="space-y-3" data-steps>
+  {% for step in video.steps %}
+  <li class="rounded-xl border border-slate-200 p-3 dark:border-slate-800" data-step="{{ step.name }}" data-status="{{ step.status.value }}">
+    <div class="flex items-center gap-3">
+      <span class="step-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold" aria-hidden="true"></span>
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-sm font-medium">{{ STEP_LABELS[step.name] }}
+            <span class="ml-1 font-mono text-[11px] text-slate-400" title="Kolejka">{{ step.queue }}</span></p>
+          <p class="step-status text-xs text-slate-500 dark:text-slate-400">{{ STEP_STATUS[step.status] }}{% if step.attempts > 1 %} · próba {{ step.attempts }}/{{ step.max_attempts }}{% endif %}</p>
+        </div>
+        <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+          <div class="bar step-bar rounded-full bg-brand-500" data-progress="{{ step.progress }}"></div>
+        </div>
+        <p class="step-message mt-1 truncate text-xs text-slate-500 dark:text-slate-400">{{ step.error or step.message or '' }}</p>
+      </div>
+      {% if is_owner %}
+      <button type="button" class="btn-secondary btn-sm step-retry" data-retry="{{ step.name }}" {{ 'hidden' if step.status.value != 'failed' }}>Ponów</button>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ol>

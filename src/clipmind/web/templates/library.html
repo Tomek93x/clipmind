@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Biblioteka – ClipMind{% endblock %}
+{% block content %}
+<section class="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+  <div class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-bold tracking-tight">Biblioteka</h1>
+      <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Twoje filmy i filmy demo. Statusy przetwarzania odświeżają się same.</p>
+    </div>
+    <a href="/upload" class="btn-primary">
+      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      Wgraj film
+    </a>
+  </div>
+
+  <h2 class="mt-10 text-sm font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">Twoje filmy</h2>
+  {% include "partials/own_videos.html" %}
+
+  <h2 class="mt-12 text-sm font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">Filmy demo (Creative Commons)</h2>
+  <div class="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+    {% for video in samples %}{% include "partials/video_card.html" %}{% endfor %}
+  </div>
+</section>
+{% endblock %}

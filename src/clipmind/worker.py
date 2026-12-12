@@ -86,6 +86,12 @@ async def run_step_job(ctx: dict[str, Any], video_id: str, step: str) -> str | N
     return status.value if status else None
 
 
+async def import_sample_job(ctx: dict[str, Any], video_id: str, url: str) -> None:
+    from clipmind.services.samples import import_sample
+
+    await import_sample(ctx["services"], uuid.UUID(video_id), url)
+
+
 async def cleanup_job(ctx: dict[str, Any]) -> dict[str, int]:
     services: Services = ctx["services"]
     return await cleanup_expired(services.sessionmaker, services.storage)
@@ -100,7 +106,7 @@ def _redis() -> RedisSettings:
 
 
 class LightWorker:
-    functions: ClassVar = [run_step_job]
+    functions: ClassVar = [run_step_job, import_sample_job]
     queue_name = graph.QUEUE_NAMES["light"]
     redis_settings = _redis()
     on_startup = startup_light

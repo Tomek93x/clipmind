@@ -126,6 +126,11 @@ def max_duration_for(user: User | None, settings: Settings) -> int:
 # --- uploads ------------------------------------------------------------------------------
 
 
+def part_size_for(size: int, settings: Settings) -> int:
+    """Part size: 10 MB, larger only if the file would need more than 10 000 parts."""
+    return max(settings.upload_part_size, math.ceil(size / MAX_PARTS))
+
+
 @dataclass(frozen=True)
 class UploadPlan:
     video: Video
@@ -168,7 +173,7 @@ async def start_upload(
     validate_upload(filename, size, content_type, user, settings)
     if await storage.total_size("videos/") > settings.storage_cap_gb * 1024**3:
         raise UploadError("Magazyn wersji demo jest chwilowo pełny. Spróbuj za kilka godzin.", 507)
-    part_size = max(settings.upload_part_size, math.ceil(size / MAX_PARTS))
+    part_size = part_size_for(size, settings)
     video = Video(
         id=uuid.uuid4(),
         owner=user,
