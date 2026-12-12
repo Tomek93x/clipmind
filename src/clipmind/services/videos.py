@@ -16,7 +16,7 @@ from clipmind.config import Settings
 from clipmind.media import ALLOWED_CONTENT_TYPES
 from clipmind.models import User, UserKind, Video, VideoStatus
 from clipmind.pipeline import orchestrator
-from clipmind.services.cleanup import delete_video_files
+from clipmind.services.cleanup import remove_videos
 from clipmind.storage import Storage, StorageError
 
 ALLOWED_EXTENSIONS = {".mp4", ".m4v", ".mov", ".webm", ".mkv"}
@@ -244,6 +244,4 @@ async def disable_sharing(session: AsyncSession, video: Video) -> None:
 
 
 async def delete_video(session: AsyncSession, storage: Storage, video: Video) -> None:
-    await delete_video_files(storage, video)
-    await session.delete(video)
-    await session.commit()
+    await remove_videos(session, storage, [video])

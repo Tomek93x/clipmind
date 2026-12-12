@@ -63,7 +63,17 @@
       const video = document.createElement("video");
       video.preload = "metadata";
       const url = URL.createObjectURL(f);
-      const done = (value) => { URL.revokeObjectURL(url); resolve(value); };
+      let finished = false;
+      const done = (value) => {
+        if (finished) return;
+        finished = true;
+        // Detach the element first, so it does not keep reading the revoked URL.
+        video.onerror = null;
+        video.removeAttribute("src");
+        video.load();
+        URL.revokeObjectURL(url);
+        resolve(value);
+      };
       video.onloadedmetadata = () => done(isFinite(video.duration) ? video.duration : null);
       video.onerror = () => done(null); // e.g. MKV in Safari: the server will check
       setTimeout(() => done(null), 5000);

@@ -240,6 +240,14 @@ class Storage:
             for obj in page.get("Contents", []):
                 yield obj["Key"], obj["Size"]
 
+    async def list_folders(self, prefix: str) -> list[str]:
+        """Immediate "sub-folders" under a prefix (S3 common prefixes), e.g. ``videos/<id>/``."""
+        paginator = self.client.get_paginator("list_objects_v2")
+        folders: list[str] = []
+        async for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix, Delimiter="/"):
+            folders.extend(p["Prefix"] for p in page.get("CommonPrefixes", []))
+        return folders
+
     async def delete_prefix(self, prefix: str) -> int:
         keys = [key async for key, _ in self.iter_keys(prefix)]
         for start in range(0, len(keys), 1000):
