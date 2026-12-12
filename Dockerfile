@@ -44,6 +44,8 @@ WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
 COPY alembic.ini ./
 COPY migrations ./migrations
+# Whisper model cache: an empty volume mounted here inherits this owner.
+RUN mkdir -p /models && chown 10001:10001 /models
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s \

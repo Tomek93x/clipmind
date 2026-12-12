@@ -179,7 +179,7 @@ def hls_command(
             entry += f",a:{i}"
         stream_map.append(f"{entry},name:{r.name}")
     args += [
-        "-preset", "veryfast", "-profile:v", "main",
+        "-preset", "superfast", "-profile:v", "main",
         "-force_key_frames", f"expr:gte(t,n_forced*{KEYFRAME_SECONDS})", "-sc_threshold", "0",
         "-threads", str(threads),
     ]  # fmt: skip
