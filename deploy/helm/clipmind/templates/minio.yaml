@@ -1,0 +1,100 @@
+{{- /*
+MinIO: one private bucket (created by the app at start-up). Browsers reach it only through the
+media host with presigned, expiring URLs; the root credentials are the app's S3 keys.
+*/ -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "clipmind.fullname" . }}-minio
+  labels:
+    {{- include "clipmind.labels" . | nindent 4 }}
+    app.kubernetes.io/component: minio
+spec:
+  serviceName: {{ include "clipmind.fullname" . }}-minio
+  replicas: 1
+  selector:
+    matchLabels: {{- include "clipmind.selector" (dict "root" . "component" "minio") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "clipmind.selector" (dict "root" . "component" "minio") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: minio
+          image: {{ .Values.minio.image }}
+          args: ["server", "/data"]
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: {secretKeyRef: {name: {{ .Values.secrets.existingSecret }}, key: CLIPMIND_S3_ACCESS_KEY}}
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.secrets.existingSecret }}, key: CLIPMIND_S3_SECRET_KEY}}
+            # Uploads (PUT of each part) come straight from the app's pages.
+            - name: MINIO_API_CORS_ALLOW_ORIGIN
+              value: {{ printf "%s://%s" (include "clipmind.scheme" .) .Values.ingress.host | quote }}
+            - {name: MINIO_BROWSER, value: "off"}
+            - {name: HOME, value: /tmp}
+          ports:
+            - {name: s3, containerPort: 9000}
+          readinessProbe:
+            httpGet: {path: /minio/health/ready, port: s3}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /minio/health/live, port: s3}
+            periodSeconds: 20
+            failureThreshold: 6
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+          resources: {{- toYaml .Values.minio.resources | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 128Mi}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.minio.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.minio.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "clipmind.fullname" . }}-minio
+  labels: {{- include "clipmind.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "clipmind.selector" (dict "root" . "component" "minio") | nindent 4 }}
+  ports:
+    - {name: s3, port: 9000, targetPort: s3}
+---
+# Only this release's pods and the ingress controller may talk to MinIO.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "clipmind.fullname" . }}-minio
+  labels: {{- include "clipmind.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "clipmind.selector" (dict "root" . "component" "minio") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - {port: 9000}

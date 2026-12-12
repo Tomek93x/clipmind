@@ -1,0 +1,6 @@
+ClipMind: {{ include "clipmind.scheme" . }}://{{ .Values.ingress.host }}
+Media (MinIO, presigned links only): {{ include "clipmind.scheme" . }}://{{ .Values.ingress.mediaHost }}
+
+  kubectl -n {{ .Release.Namespace }} get pods,certificate
+  kubectl -n {{ .Release.Namespace }} logs job/{{ include "clipmind.fullname" . }}-migrate-{{ .Release.Revision }} -c migrate
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "clipmind.fullname" . }}-worker-light -f   # demo import

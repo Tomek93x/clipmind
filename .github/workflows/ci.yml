@@ -50,3 +50,65 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pip install -e ".[dev]"
       - run: pytest --cov=clipmind --cov-report=term-missing:skip-covered
+
+  chart:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    env:
+      KUBECONFORM_VERSION: v0.6.7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.3
+      - name: Install kubeconform
+        run: |
+          url="https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}"
+          curl -sSfL "$url/kubeconform-linux-amd64.tar.gz" | sudo tar -xz -C /usr/local/bin kubeconform
+      - name: Lint and validate (defaults and production values)
+        run: |
+          helm lint deploy/helm/clipmind
+          helm lint deploy/helm/clipmind -f deploy/helm/values-prod.yaml
+          helm template clipmind deploy/helm/clipmind > default.yaml
+          helm template clipmind deploy/helm/clipmind -f deploy/helm/values-prod.yaml > prod.yaml
+          kubeconform -strict -summary -kubernetes-version 1.31.0 default.yaml prod.yaml
+
+  image:
+    name: Docker image
+    needs: [lint, test, chart]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            org.opencontainers.image.description=ClipMind – AI video platform (HLS, transcription, RAG chat)
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test (ffmpeg and the CLI in the image)
+        if: github.event_name == 'push'
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA::7}"  # GHCR names are lowercase
+          docker run --rm "$image" ffmpeg -hide_banner -version | head -1
+          docker run --rm "$image" clipmind --help

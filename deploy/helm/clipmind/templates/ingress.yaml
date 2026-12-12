@@ -1,0 +1,47 @@
+{{- if .Values.ingress.enabled }}
+{{- /*
+Two hosts: the app, and MinIO for presigned uploads, HLS segments and images. Traefik sets no
+request body limit; the entrypoint read timeout must allow a 10 MB part on a slow uplink
+(docs/deploy.md, "Traefik").
+*/ -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "clipmind.fullname" . }}
+  labels: {{- include "clipmind.labels" . | nindent 4 }}
+  annotations:
+    {{- if .Values.ingress.tls.enabled }}
+    cert-manager.io/cluster-issuer: {{ .Values.ingress.tls.clusterIssuer | quote }}
+    {{- end }}
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}, {{ .Values.ingress.mediaHost | quote }}]
+      secretName: {{ .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "clipmind.fullname" . }}-api
+                port: {name: http}
+    - host: {{ .Values.ingress.mediaHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "clipmind.fullname" . }}-minio
+                port: {name: s3}
+{{- end }}

@@ -1,0 +1,38 @@
+{{- /*
+A new Job for every release revision (Jobs are immutable). The api and workers wait in an init
+container until the schema is at the revision their image expects. seed-demo only creates the
+missing demo videos and queues their import; the light worker downloads and processes them.
+*/ -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "clipmind.fullname" . }}-migrate-{{ .Release.Revision }}
+  labels:
+    {{- include "clipmind.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: {{ .Values.migrations.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels: {{- include "clipmind.selector" (dict "root" . "component" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      {{- include "clipmind.podCommon" . | nindent 6 }}
+      initContainers:
+        {{- include "clipmind.waitForDb" (dict "root" . "migrated" false) | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "clipmind.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "clipmind migrate{{ if .Values.migrations.seedDemo }} && clipmind seed-demo{{ end }}"]
+          {{- include "clipmind.env" . | nindent 10 }}
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+            limits: {memory: 256Mi}
+      volumes:
+        - name: tmp
+          emptyDir: {}

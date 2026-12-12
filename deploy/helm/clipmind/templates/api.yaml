@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "clipmind.fullname" . }}-api
+  labels:
+    {{- include "clipmind.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  replicas: {{ .Values.api.replicas }}
+  selector:
+    matchLabels: {{- include "clipmind.selector" (dict "root" . "component" "api") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "clipmind.selector" (dict "root" . "component" "api") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- include "clipmind.podCommon" . | nindent 6 }}
+      initContainers:
+        {{- include "clipmind.waitForDb" (dict "root" . "migrated" true) | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ include "clipmind.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # Image CMD: uvicorn --proxy-headers (trusted proxies from FORWARDED_ALLOW_IPS).
+          ports:
+            - {name: http, containerPort: 8000}
+          {{- include "clipmind.env" . | nindent 10 }}
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "clipmind.fullname" . }}-api
+  labels: {{- include "clipmind.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "clipmind.selector" (dict "root" . "component" "api") | nindent 4 }}
+  ports:
+    - {name: http, port: 80, targetPort: http}

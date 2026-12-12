@@ -1,0 +1,91 @@
+# ClipMind on k3s with an external (shared) PostgreSQL and Redis. Their URLs and every secret
+# come from the Secret named in secrets.existingSecret (docs/deploy.md). MinIO runs in the chart.
+
+image:
+  repository: ghcr.io/tomek93x/clipmind
+  tag: ""  # defaults to the chart appVersion; deploy with the commit tag from CI (sha-…)
+  pullPolicy: IfNotPresent
+imagePullSecrets: []  # e.g. [{name: ghcr}] if the GHCR package were private
+
+# Non-secret settings (ConfigMap); null removes a key. Secret ones (CLIPMIND_DATABASE_URL,
+# CLIPMIND_REDIS_URL, CLIPMIND_SESSION_SECRET, CLIPMIND_S3_ACCESS_KEY, CLIPMIND_S3_SECRET_KEY,
+# CLIPMIND_GEMINI_API_KEY) live only in the Secret. The S3 endpoints and the public URL are
+# derived from ingress.host / ingress.mediaHost.
+config:
+  CLIPMIND_ENVIRONMENT: production
+  CLIPMIND_LOG_FORMAT: json
+  CLIPMIND_SESSION_HTTPS_ONLY: "true"
+  # Gemini when CLIPMIND_GEMINI_API_KEY is in the Secret; otherwise local Whisper (CPU) for
+  # transcription and the offline fake for the LLM and embeddings.
+  CLIPMIND_TRANSCRIPTION_PROVIDER: auto
+  CLIPMIND_LLM_PROVIDER: auto
+  CLIPMIND_EMBEDDING_PROVIDER: auto
+  CLIPMIND_WHISPER_MODEL: base
+  CLIPMIND_WHISPER_CACHE_DIR: /models
+  CLIPMIND_FFMPEG_THREADS: "2"
+  CLIPMIND_STORAGE_CAP_GB: "15"
+
+secrets:
+  existingSecret: clipmind-secrets
+
+ingress:
+  enabled: true
+  className: traefik
+  host: clipmind.example.com
+  # Presigned S3 links are signed for this host, so MinIO gets its own host name (a path
+  # prefix behind the app would change the signed path). Uploads go straight to it.
+  mediaHost: clipmind-media.example.com
+  tls:
+    enabled: true
+    secretName: clipmind-tls
+    clusterIssuer: letsencrypt-prod
+  annotations: {}
+
+api:
+  replicas: 1
+  forwardedAllowIps: "*"  # trusted proxies for uvicorn --proxy-headers (Traefik in the cluster)
+  resources:
+    requests: {cpu: 50m, memory: 160Mi}
+    limits: {memory: 384Mi}
+
+# Light queue: probing, audio extraction, Gemini, embeddings, sample import, cron jobs.
+workerLight:
+  resources:
+    requests: {cpu: 50m, memory: 160Mi}
+    limits: {cpu: "1", memory: 512Mi}
+  tmpSize: 2Gi
+
+# Heavy queue: ffmpeg HLS transcoding and Whisper, one job at a time (max_jobs=1 in the
+# worker). Hard CPU and memory limits keep it from starving the other sites on the server.
+workerHeavy:
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {cpu: "2", memory: 1536Mi}
+  tmpSize: 6Gi      # source + HLS output of one video
+  modelsSize: 1Gi   # Whisper model cache
+
+minio:
+  # MinIO stopped publishing images to Docker Hub/Quay in 2025; Chainguard builds it from
+  # source. Pinned by digest.
+  image: cgr.dev/chainguard/minio@sha256:8f5871e8b468f4495c6c25abd7823e8b41dd8e74eb3c6befc0447a22bcb24ad5
+  storage: 20Gi
+  storageClassName: ""  # cluster default (local-path on k3s)
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {memory: 512Mi}
+
+migrations:
+  seedDemo: true  # create the demo videos and queue their import (idempotent)
+  ttlSecondsAfterFinished: 86400
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: {type: RuntimeDefault}
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: [ALL]}

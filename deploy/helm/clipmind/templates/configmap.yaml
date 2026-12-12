@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "clipmind.fullname" . }}-config
+  labels: {{- include "clipmind.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := .Values.config }}
+  {{- if not (kindIs "invalid" $value) }}
+  {{ $key }}: {{ $value | toString | quote }}
+  {{- end }}
+  {{- end }}
+  CLIPMIND_PUBLIC_BASE_URL: {{ printf "%s://%s" (include "clipmind.scheme" .) .Values.ingress.host | quote }}
+  CLIPMIND_S3_ENDPOINT_URL: {{ printf "http://%s-minio:9000" (include "clipmind.fullname" .) | quote }}
+  CLIPMIND_S3_PUBLIC_ENDPOINT_URL: {{ printf "%s://%s" (include "clipmind.scheme" .) .Values.ingress.mediaHost | quote }}
+  FORWARDED_ALLOW_IPS: {{ .Values.api.forwardedAllowIps | quote }}

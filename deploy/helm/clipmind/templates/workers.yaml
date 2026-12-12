@@ -1,0 +1,56 @@
+{{- /*
+Two arq workers. Both use the Recreate strategy: the light one runs the cron jobs (cleanup,
+stale-step reaper) that must not run twice, the heavy one must never transcode two videos at
+once on this server.
+*/ -}}
+{{- $workers := list
+  (dict "name" "worker-light" "cls" "LightWorker" "values" .Values.workerLight "models" false)
+  (dict "name" "worker-heavy" "cls" "HeavyWorker" "values" .Values.workerHeavy "models" true) }}
+{{- range $i, $w := $workers }}
+{{- if $i }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "clipmind.fullname" $ }}-{{ $w.name }}
+  labels:
+    {{- include "clipmind.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $w.name }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "clipmind.selector" (dict "root" $ "component" $w.name) | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "clipmind.selector" (dict "root" $ "component" $w.name) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") $ | sha256sum }}
+    spec:
+      {{- include "clipmind.podCommon" $ | nindent 6 }}
+      # A transcode in progress is retried by the reaper anyway; no need to wait long.
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        {{- include "clipmind.waitForDb" (dict "root" $ "migrated" true) | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "clipmind.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["arq", "clipmind.worker.{{ $w.cls }}"]
+          {{- include "clipmind.env" $ | nindent 10 }}
+          securityContext: {{- toYaml $.Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if $w.models }}
+            - {name: models, mountPath: /models}
+            {{- end }}
+          resources: {{- toYaml $w.values.resources | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: {{ $w.values.tmpSize }}}
+        {{- if $w.models }}
+        - name: models
+          emptyDir: {sizeLimit: {{ $w.values.modelsSize }}}
+        {{- end }}
+{{- end }}

@@ -1,0 +1,9 @@
+# Production: clipmind.tomaszherman.eu on the shared server (docs/deploy.md). Secrets (database
+# and Redis URLs, session secret, MinIO keys, optional Gemini key) come from clipmind-secrets.
+ingress:
+  host: clipmind.tomaszherman.eu
+  mediaHost: clipmind-media.tomaszherman.eu
+  tls:
+    clusterIssuer: letsencrypt-prod
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: infra-redirect-https@kubernetescrd
