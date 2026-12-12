@@ -399,6 +399,22 @@ async def extract_audio(src: Path | str, out: Path) -> None:
     )  # fmt: skip
 
 
+PCM_RATE = 16_000
+
+
+def pcm_command(src: Path | str) -> list[str]:
+    """Decode audio to raw 16 kHz mono float32 on stdout (the input format Whisper expects)."""
+    return [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+        "-i", str(src), "-vn", "-ac", "1", "-ar", str(PCM_RATE), "-f", "f32le", "pipe:1",
+    ]  # fmt: skip
+
+
+async def decode_pcm(src: Path | str, *, time_limit: float = 600) -> bytes:
+    """Raw float32 samples of the whole file (~3.8 MB per minute)."""
+    return await run(pcm_command(src), time_limit=time_limit)
+
+
 async def split_audio(src: Path, out_dir: Path, seconds: int) -> list[Path]:
     _mkdir(out_dir)
     await run(

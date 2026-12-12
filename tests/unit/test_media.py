@@ -8,6 +8,7 @@ from clipmind.media import (
     hls_command,
     parse_probe,
     parse_progress_line,
+    pcm_command,
     plan_renditions,
     plan_sprite,
     sniff_container,
@@ -112,3 +113,10 @@ def test_sprite_plan_and_tile_position() -> None:
 def test_format_ts() -> None:
     assert format_ts(65.9) == "01:05"
     assert format_ts(3725) == "1:02:05"
+
+
+def test_pcm_command_decodes_to_raw_16k_mono_float() -> None:
+    args = pcm_command("in put.ogg")
+    assert args[0] == "ffmpeg" and "in put.ogg" in args  # one argument, no shell
+    joined = " ".join(args)
+    assert "-ac 1" in joined and "-ar 16000" in joined and "-f f32le pipe:1" in joined

@@ -61,3 +61,13 @@ async def test_video_without_audio_and_garbage_file(tmp_path: Path) -> None:
     garbage.write_bytes(b"not a video at all" * 100)
     with pytest.raises(media.MediaError):
         await media.probe_or_reject(garbage)
+
+
+async def test_audio_decodes_to_16k_float_samples_for_whisper(tmp_path: Path) -> None:
+    src = tmp_path / "clip.mp4"
+    await media.make_test_clip(src, seconds=3, width=320, height=240)
+    audio = tmp_path / "audio.ogg"
+    await media.extract_audio(src, audio)
+    pcm = await media.decode_pcm(audio)
+    seconds = len(pcm) / 4 / media.PCM_RATE  # float32 mono
+    assert 2.8 < seconds < 3.2

@@ -3,6 +3,10 @@
 Nothing leaves the server. The model (``base`` by default, ~150 MB) is downloaded on first use
 into ``CLIPMIND_WHISPER_CACHE_DIR`` and kept in memory by the worker process. It runs in a
 thread (the library is synchronous); progress is reported from the segment timestamps.
+
+Audio is decoded by our own ffmpeg into 16 kHz float32 samples and handed over as an array,
+so the transcription does not depend on the PyAV version bundled with faster-whisper
+(faster-whisper 1.2 calls an ``av.open`` argument that PyAV 15+ removed).
 """
 
 import asyncio
@@ -14,7 +18,7 @@ from typing import Any
 from clipmind.ai.providers import ProviderError
 from clipmind.ai.transcript import clean_segments
 from clipmind.ai.types import Segment, TranscriptResult
-from clipmind.media import Progress
+from clipmind.media import Progress, decode_pcm
 
 log = logging.getLogger(__name__)
 _MODELS: dict[str, Any] = {}
@@ -51,12 +55,15 @@ class WhisperTranscriber:
     async def transcribe(
         self, audio: Path, duration: float, progress: Progress | None = None
     ) -> TranscriptResult:
+        import numpy as np
+
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[float] = asyncio.Queue()
+        samples = np.frombuffer(await decode_pcm(audio), dtype=np.float32)
 
         def work() -> tuple[list[Segment], str | None]:
             model = self._model()
-            segments_iter, info = model.transcribe(str(audio), vad_filter=True, beam_size=1)
+            segments_iter, info = model.transcribe(samples, vad_filter=True, beam_size=1)
             result: list[Segment] = []
             for seg in segments_iter:
                 result.append(Segment(float(seg.start), float(seg.end), str(seg.text)))
