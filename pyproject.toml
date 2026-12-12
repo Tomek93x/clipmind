@@ -1,0 +1,96 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "clipmind"
+version = "0.1.0"
+description = "Video platform with AI: HLS streaming, transcription, semantic search and chat."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+    "pgvector>=0.3.6",
+    "redis>=5.2",
+    "arq>=0.26",
+    "httpx>=0.28",
+    "jinja2>=3.1",
+    "itsdangerous>=2.2",
+    "python-multipart>=0.0.18",
+    "aiobotocore>=2.15",
+    "sse-starlette>=2.1",
+]
+
+[project.scripts]
+clipmind = "clipmind.cli:main"
+
+[project.optional-dependencies]
+# Local CPU transcription (alternative to Gemini); installed in the worker image.
+whisper = ["faster-whisper>=1.1"]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=6.0",
+    "respx>=0.22",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "types-aiobotocore[s3]>=2.15",
+    "testcontainers[postgres,redis,minio]>=4.8",
+    "fakeredis>=2.26",
+]
+screenshots = ["playwright>=1.49"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/clipmind"]
+# Built in the Docker image (git-ignored, so listed explicitly).
+artifacts = [
+    "src/clipmind/web/static/app.css",
+    "src/clipmind/web/static/vendor/*.js",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+markers = [
+    "integration: needs Docker (testcontainers: PostgreSQL, Redis, MinIO)",
+    "ffmpeg: needs ffmpeg and ffprobe on PATH",
+]
+
+[tool.coverage.run]
+source = ["clipmind"]
+branch = true
+relative_files = true
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "ASYNC", "RUF"]
+# Polish UI texts legitimately use typographic characters (–, ×, „”).
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src:tests"
+
+[[tool.mypy.overrides]]
+module = [
+    "arq", "arq.*", "asyncpg", "asyncpg.*", "pgvector", "pgvector.*", "faster_whisper",
+    "testcontainers", "testcontainers.*", "sse_starlette", "sse_starlette.*",
+]
+ignore_missing_imports = true
