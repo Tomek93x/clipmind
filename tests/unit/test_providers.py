@@ -182,3 +182,22 @@ def test_factory_picks_providers() -> None:
         Settings(llm_provider="gemini", embedding_provider="gemini", gemini_api_key="k")
     )
     assert real.llm.name == "gemini" and real.embedder.name == "gemini"
+
+
+def test_auto_providers_follow_the_gemini_key() -> None:
+    def auto(key: str | None = None) -> Settings:
+        return Settings(
+            transcription_provider="auto",
+            llm_provider="auto",
+            embedding_provider="auto",
+            gemini_api_key=key,
+        )
+
+    offline = build_providers(auto(), load_whisper=False)
+    assert (offline.transcriber.name, offline.llm.name, offline.embedder.name) == (
+        "whisper",
+        "fake",
+        "fake",
+    )
+    online = build_providers(auto("k"))
+    assert {online.transcriber.name, online.llm.name, online.embedder.name} == {"gemini"}

@@ -9,7 +9,7 @@
       <li><strong>Pliki gości</strong> (film, warianty HLS, audio, transkrypcja, embeddingi) są usuwane automatycznie po {{ settings.guest_ttl_hours }} godzinach, konta demo po {{ settings.demo_user_ttl_hours }} godzinach. Film możesz też usunąć sam w każdej chwili.</li>
       <li><strong>Przetwarzanie AI:</strong>
         transkrypcja – {% if settings.effective_transcription_provider == 'gemini' %}Google Gemini (dźwięk filmu jest wysyłany do Google){% elif settings.effective_transcription_provider == 'whisper' %}lokalnie na serwerze (faster-whisper), dźwięk nie opuszcza serwera{% else %}tryb demonstracyjny bez modelu{% endif %};
-        streszczenia, embeddingi i czat – {% if settings.llm_provider == 'gemini' %}Google Gemini (fragmenty transkrypcji są wysyłane do Google){% else %}tryb demonstracyjny bez modelu{% endif %}.</li>
+        streszczenia, embeddingi i czat – {% if settings.effective_llm_provider == 'gemini' %}Google Gemini (fragmenty transkrypcji są wysyłane do Google){% else %}tryb demonstracyjny bez modelu{% endif %}.</li>
       <li><strong>Adres IP</strong> służy wyłącznie do limitów zapytań (liczniki w Redisie wygasają po godzinie lub dobie) i nie jest zapisywany w bazie.</li>
       <li><strong>Linki do plików</strong> są podpisane i wygasają po {{ (settings.signed_url_ttl_seconds / 3600) | round | int }} godzinach; link udostępniania możesz w każdej chwili wyłączyć.</li>
     </ul>

@@ -202,3 +202,34 @@ async def test_no_audio_skips_ai_steps(db: AsyncSession) -> None:
     ran = await h.drain(registry(probe=probe_silent))
     assert ran == ["probe", "transcode"]
     assert (await video_of(vid)).status == VideoStatus.READY
+
+
+async def test_rerun_restarts_finished_ai_steps_on_the_new_queue(db: AsyncSession) -> None:
+    h = Harness()
+    vid = await new_video(db, h)
+    with pytest.raises(ValueError):  # the first run is not finished yet
+        await orchestrator.rerun(db, vid, ["analyze"], h.enqueue, h.publish)
+    await h.drain(registry())
+    await orchestrator.rerun(db, vid, ["analyze", "embed"], h.enqueue, h.publish)
+    with pytest.raises(ValueError):  # still running: nothing is reset twice
+        await orchestrator.rerun(db, vid, ["analyze"], h.enqueue, h.publish)
+    await h.drain(registry())
+    assert (await video_of(vid)).status == VideoStatus.READY
+
+    h.jobs.clear()
+    queued = await orchestrator.rerun(
+        db, vid, ["analyze", "embed"], h.enqueue, h.publish, transcription_provider="whisper"
+    )
+    assert sorted(queued) == ["analyze", "embed"]
+    assert (await video_of(vid)).status == VideoStatus.PROCESSING
+    await h.drain(registry())
+    steps = await steps_of(vid)
+    assert steps["transcode"].attempts == 1 and steps["analyze"].attempts == 1
+    assert (await video_of(vid)).status == VideoStatus.READY
+
+    await orchestrator.rerun(
+        db, vid, ["transcribe"], h.enqueue, h.publish, transcription_provider="whisper"
+    )
+    steps = await steps_of(vid)
+    assert steps["transcribe"].queue == "heavy" and steps["transcribe"].status == StepStatus.QUEUED
+    assert steps["embed"].status == StepStatus.PENDING

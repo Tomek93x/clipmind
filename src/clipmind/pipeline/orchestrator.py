@@ -158,6 +158,40 @@ async def retry(
     return await advance(session, video_id, enqueue, publish)
 
 
+async def rerun(
+    session: AsyncSession,
+    video_id: uuid.UUID,
+    step_names: Sequence[str],
+    enqueue: Enqueue,
+    publish: Publish | None = None,
+    *,
+    transcription_provider: str | None = None,
+) -> list[str]:
+    """Run finished steps and everything downstream again (e.g. after switching providers).
+
+    Refused while any step of the video is still queued or running.
+    """
+    video, steps = await _locked(session, video_id)
+    by_name = {s.name: s for s in steps}
+    if not set(step_names) <= by_name.keys() or not all(s.status.terminal for s in steps):
+        await session.rollback()
+        raise ValueError("the pipeline of this video is still running")
+    names = {n for step_name in step_names for n in graph.downstream(step_name)}
+    for name in names:
+        step = by_name[name]
+        step.status = StepStatus.PENDING
+        step.attempts = 0
+        step.progress = 0.0
+        step.error = step.message = None
+        step.started_at = step.finished_at = None
+        if transcription_provider is not None:
+            step.queue = graph.queue_for(name, transcription_provider)
+    video.error = None
+    video.status = VideoStatus.PROCESSING
+    await session.commit()
+    return await advance(session, video_id, enqueue, publish)
+
+
 async def stale_steps(session: AsyncSession, older_than: timedelta) -> list[PipelineStep]:
     """Running steps that stopped reporting progress (worker killed, node restarted)."""
     cutoff = datetime.now(UTC) - older_than

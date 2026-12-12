@@ -43,7 +43,7 @@
     <label class="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-300">
       <input type="checkbox" required class="mt-1 rounded border-slate-300" id="rights">
       <span>Potwierdzam, że mam prawo do tego nagrania. Rozumiem, że
-        {% if settings.llm_provider == 'gemini' or settings.effective_transcription_provider == 'gemini' %}jego dźwięk i transkrypcja zostaną przetworzone przez Google Gemini, a {% endif %}
+        {% if settings.effective_llm_provider == 'gemini' or settings.effective_transcription_provider == 'gemini' %}jego dźwięk i transkrypcja zostaną przetworzone przez Google Gemini, a {% endif %}
         plik i dane zostaną automatycznie usunięte.</span>
     </label>
 

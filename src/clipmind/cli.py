@@ -3,7 +3,9 @@
 * ``migrate`` – ``alembic upgrade head``;
 * ``wait-for-db [--migrated]`` – wait until PostgreSQL answers (and the schema is current);
 * ``seed-demo`` – create the demo videos and queue their import (idempotent);
-* ``cleanup`` – remove expired guests and demo accounts now (the worker does it every 10 min).
+* ``cleanup`` – remove expired guests and demo accounts now (the worker does it every 10 min);
+* ``reprocess-ai [--transcribe]`` – run the AI steps of every finished video again, e.g. after
+  adding the Gemini key (embeddings from different models cannot be compared).
 """
 
 import argparse
@@ -104,6 +106,50 @@ def cleanup(_: argparse.Namespace) -> int:
     return asyncio.run(_cleanup())
 
 
+async def _reprocess(transcribe: bool) -> int:
+    from arq import create_pool
+    from arq.connections import RedisSettings
+    from sqlalchemy import select
+
+    from clipmind.config import get_settings
+    from clipmind.db import get_engine, get_sessionmaker
+    from clipmind.models import Video, VideoStatus
+    from clipmind.pipeline import orchestrator
+    from clipmind.worker import make_enqueue
+
+    settings = get_settings()
+    pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+    enqueue = make_enqueue(pool)
+    done = 0
+    try:
+        async with get_sessionmaker()() as session:
+            ids = list(
+                await session.scalars(select(Video.id).where(Video.status == VideoStatus.READY))
+            )
+            steps = ["transcribe"] if transcribe else ["analyze", "embed"]
+            for video_id in ids:
+                try:
+                    await orchestrator.rerun(
+                        session,
+                        video_id,
+                        steps,
+                        enqueue,
+                        transcription_provider=settings.effective_transcription_provider,
+                    )
+                    done += 1
+                except ValueError as exc:
+                    print(f"{video_id}: {exc}", file=sys.stderr)
+    finally:
+        await pool.aclose()
+        await get_engine().dispose()
+    print(f"videos queued again: {done}")
+    return 0
+
+
+def reprocess_ai(args: argparse.Namespace) -> int:
+    return asyncio.run(_reprocess(args.transcribe))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="clipmind")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -114,6 +160,9 @@ def main(argv: list[str] | None = None) -> int:
     wait.set_defaults(func=wait_for_db)
     sub.add_parser("seed-demo").set_defaults(func=seed_demo)
     sub.add_parser("cleanup").set_defaults(func=cleanup)
+    reprocess = sub.add_parser("reprocess-ai")
+    reprocess.add_argument("--transcribe", action="store_true", help="also transcribe again")
+    reprocess.set_defaults(func=reprocess_ai)
     args = parser.parse_args(argv)
     return int(args.func(args))
 

@@ -38,10 +38,11 @@ class Settings(BaseSettings):
     signed_url_ttl_seconds: int = 2 * 3600
     upload_part_size_mb: int = 10
 
-    # AI providers. "auto" transcription: Gemini with a key, otherwise local Whisper.
+    # AI providers. "auto": Gemini when a key is set; otherwise local Whisper for
+    # transcription and the offline fake for the LLM and embeddings.
     transcription_provider: Literal["auto", "gemini", "whisper", "fake"] = "fake"
-    llm_provider: Literal["gemini", "fake"] = "fake"
-    embedding_provider: Literal["gemini", "fake"] = "fake"
+    llm_provider: Literal["auto", "gemini", "fake"] = "fake"
+    embedding_provider: Literal["auto", "gemini", "fake"] = "fake"
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.5-flash-lite"  # pinned model id, not a moving alias
     gemini_embedding_model: str = "gemini-embedding-001"
@@ -78,6 +79,18 @@ class Settings(BaseSettings):
         if self.transcription_provider == "auto":
             return "gemini" if self.gemini_api_key else "whisper"
         return self.transcription_provider
+
+    @property
+    def effective_llm_provider(self) -> Literal["gemini", "fake"]:
+        if self.llm_provider == "auto":
+            return "gemini" if self.gemini_api_key else "fake"
+        return self.llm_provider
+
+    @property
+    def effective_embedding_provider(self) -> Literal["gemini", "fake"]:
+        if self.embedding_provider == "auto":
+            return "gemini" if self.gemini_api_key else "fake"
+        return self.embedding_provider
 
 
 @lru_cache

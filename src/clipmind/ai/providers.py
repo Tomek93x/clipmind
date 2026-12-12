@@ -68,8 +68,8 @@ def build_providers(settings: Settings, *, load_whisper: bool = True) -> Provide
     gemini = None
     needs_gemini = "gemini" in {
         settings.effective_transcription_provider,
-        settings.llm_provider,
-        settings.embedding_provider,
+        settings.effective_llm_provider,
+        settings.effective_embedding_provider,
     }
     if needs_gemini:
         if settings.gemini_api_key is None:
@@ -98,10 +98,10 @@ def build_providers(settings: Settings, *, load_whisper: bool = True) -> Provide
             )
         case _:
             transcriber = fake.FakeTranscriber()
-    llm: LLM = gemini if settings.llm_provider == "gemini" and gemini else fake.FakeLLM()
+    llm: LLM = gemini if settings.effective_llm_provider == "gemini" and gemini else fake.FakeLLM()
     embedder: Embedder = (
         gemini
-        if settings.embedding_provider == "gemini" and gemini
+        if settings.effective_embedding_provider == "gemini" and gemini
         else fake.FakeEmbedder(settings.embedding_dim)
     )
     return Providers(transcriber=transcriber, llm=llm, embedder=embedder, http=http)
