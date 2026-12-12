@@ -91,6 +91,6 @@ mypy_path = "src:tests"
 [[tool.mypy.overrides]]
 module = [
     "arq", "arq.*", "asyncpg", "asyncpg.*", "pgvector", "pgvector.*", "faster_whisper",
-    "testcontainers", "testcontainers.*", "sse_starlette", "sse_starlette.*",
+    "testcontainers", "testcontainers.*", "docker", "docker.*", "sse_starlette", "sse_starlette.*",
 ]
 ignore_missing_imports = true
