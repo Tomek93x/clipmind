@@ -6,6 +6,8 @@ that needs no database starts no container.
 """
 
 import os
+import time
+import uuid
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
@@ -26,7 +28,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clipmind import db as db_module
-from clipmind.config import get_settings
+from clipmind.config import Settings, get_settings
+from clipmind.storage import Storage, open_storage
 
 PGVECTOR_IMAGE = "pgvector/pgvector:pg17"
 REDIS_IMAGE = "redis:7-alpine"
@@ -113,3 +116,52 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(pytest.mark.skip(reason="Docker is not available"))
         if no_ffmpeg and "ffmpeg" in item.keywords:
             item.add_marker(pytest.mark.skip(reason="ffmpeg/ffprobe not on PATH"))
+
+
+@pytest.fixture(scope="session")
+def minio_endpoint() -> Iterator[str]:
+    import httpx
+    from testcontainers.core.container import DockerContainer
+
+    container = (
+        DockerContainer(MINIO_IMAGE)
+        .with_command("server /data")
+        .with_env("MINIO_ROOT_USER", "clipmind")
+        .with_env("MINIO_ROOT_PASSWORD", "clipmind-secret")
+        .with_exposed_ports(9000)
+    )
+    with container:
+        endpoint = f"http://{container.get_container_host_ip()}:{container.get_exposed_port(9000)}"
+        for _ in range(60):
+            try:
+                if httpx.get(f"{endpoint}/minio/health/live", timeout=1).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.5)
+        else:
+            raise RuntimeError("MinIO did not start")
+        yield endpoint
+
+
+@pytest.fixture(scope="session")
+def redis_url() -> Iterator[str]:
+    from testcontainers.redis import RedisContainer
+
+    with RedisContainer(REDIS_IMAGE) as container:
+        host = container.get_container_host_ip()
+        yield f"redis://{host}:{container.get_exposed_port(6379)}/0"
+
+
+@pytest.fixture
+async def storage(minio_endpoint: str) -> AsyncIterator[Storage]:
+    """A fresh bucket per test."""
+    settings = Settings(
+        s3_endpoint_url=minio_endpoint,
+        s3_public_endpoint_url=minio_endpoint,
+        s3_bucket=f"test-{uuid.uuid4().hex[:12]}",
+    )
+    async with open_storage(settings) as opened:
+        await opened.ensure_bucket()
+        yield opened
+        await opened.delete_prefix("")
