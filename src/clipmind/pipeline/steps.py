@@ -14,7 +14,7 @@ from clipmind import media
 from clipmind.ai.transcript import chunk_segments, segments_from_json
 from clipmind.models import Transcript, TranscriptChunk, UserKind, Video
 from clipmind.pipeline import graph, orchestrator
-from clipmind.pipeline.runner import StepContext, StepFunc
+from clipmind.pipeline.runner import StepContext, StepFunc, VideoDeleted
 
 UNSUPPORTED = "Nieobsługiwany format pliku. Dozwolone formaty: MP4, MOV, WebM i MKV."
 
@@ -22,7 +22,7 @@ UNSUPPORTED = "Nieobsługiwany format pliku. Dozwolone formaty: MP4, MOV, WebM i
 async def _video(session: AsyncSession, video_id: uuid.UUID) -> Video:
     video = await session.get(Video, video_id, populate_existing=True)
     if video is None:
-        raise LookupError(f"video {video_id} was deleted")
+        raise VideoDeleted(f"video {video_id} was deleted")
     return video
 
 

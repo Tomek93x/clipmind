@@ -233,3 +233,17 @@ async def test_rerun_restarts_finished_ai_steps_on_the_new_queue(db: AsyncSessio
     steps = await steps_of(vid)
     assert steps["transcribe"].queue == "heavy" and steps["transcribe"].status == StepStatus.QUEUED
     assert steps["embed"].status == StepStatus.PENDING
+
+
+async def test_step_of_a_deleted_video_ends_quietly(db: AsyncSession) -> None:
+    from clipmind.pipeline.runner import VideoDeleted
+
+    h = Harness()
+    vid = await new_video(db, h)
+
+    async def deleted(ctx: StepContext) -> str | None:
+        raise VideoDeleted("gone")
+
+    order = await h.drain(registry(probe=deleted))
+    assert order == ["probe"]
+    assert (await steps_of(vid))["probe"].attempts == 1 and not h.jobs  # no retry queued

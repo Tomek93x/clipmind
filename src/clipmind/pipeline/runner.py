@@ -81,6 +81,10 @@ class StepContext:
             await self.services.publish(self.video_id, orchestrator.step_payload(step))
 
 
+class VideoDeleted(LookupError):
+    """The video was deleted while its step was running: nothing to finish or retry."""
+
+
 StepFunc = Callable[[StepContext], Awaitable[str | None]]  # returns a final message
 
 
@@ -154,6 +158,9 @@ async def run_step(
     started = time.monotonic()
     try:
         message = await registry[name](ctx)
+    except VideoDeleted:
+        log.info("video deleted while the step ran", extra=extra)
+        return None
     except MediaError as exc:
         log.info("step rejected the file: %s", exc, extra=extra)
         await _finish(services, video_id, name, status=StepStatus.FAILED, error=str(exc))
