@@ -3,53 +3,19 @@
 import asyncio
 import uuid
 from collections import Counter
-from typing import Any
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clipmind import db as db_module
-from clipmind.ai.providers import build_providers
-from clipmind.config import Settings
 from clipmind.media import MediaError
 from clipmind.models import PipelineStep, StepStatus, User, UserKind, Video, VideoStatus
 from clipmind.pipeline import graph, orchestrator
-from clipmind.pipeline.runner import Services, StepContext, StepFunc, run_step
+from clipmind.pipeline.runner import StepContext, StepFunc, run_step
+from helpers import Harness
 
 pytestmark = pytest.mark.integration
-
-
-class Harness:
-    """Collects enqueued jobs and published events instead of Redis."""
-
-    def __init__(self) -> None:
-        self.jobs: list[tuple[uuid.UUID, str, str, int | None]] = []
-        self.events: list[dict[str, Any]] = []
-        self.services = Services(
-            settings=Settings(),
-            sessionmaker=db_module.get_sessionmaker(),
-            storage=None,  # type: ignore[arg-type]
-            providers=build_providers(Settings()),
-            enqueue=self.enqueue,
-            publish=self.publish,
-        )
-
-    async def enqueue(self, video_id: uuid.UUID, step: str, queue: str, defer: int | None) -> None:
-        self.jobs.append((video_id, step, queue, defer))
-
-    async def publish(self, video_id: uuid.UUID, payload: dict[str, Any]) -> None:
-        self.events.append(payload)
-
-    async def drain(self, registry: dict[str, StepFunc], limit: int = 50) -> list[str]:
-        """Run jobs in FIFO order until the queue is empty; returns the order of steps run."""
-        ran: list[str] = []
-        while self.jobs and limit:
-            video_id, step, _queue, _defer = self.jobs.pop(0)
-            await run_step(self.services, video_id, step, registry)
-            ran.append(step)
-            limit -= 1
-        return ran
 
 
 def ok(message: str | None = None) -> StepFunc:
@@ -77,8 +43,8 @@ async def new_video(db: AsyncSession, harness: Harness) -> uuid.UUID:
         source_key="k",
         status=VideoStatus.PROCESSING,
     )
-    orchestrator.create_steps(video, "fake", max_attempts=3)
     db.add_all([user, video])
+    orchestrator.create_steps(db, video, "fake", max_attempts=3)
     await db.commit()
     await orchestrator.advance(db, video.id, harness.enqueue, harness.publish)
     return video.id

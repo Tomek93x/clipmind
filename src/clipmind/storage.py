@@ -253,12 +253,19 @@ class Storage:
         return sum([size async for _, size in self.iter_keys(prefix)])
 
     async def presign_get(
-        self, key: str, *, ttl: int | None = None, download_name: str | None = None
+        self,
+        key: str,
+        *,
+        ttl: int | None = None,
+        download_name: str | None = None,
+        internal: bool = False,
     ) -> str:
+        """Expiring GET link; ``internal`` signs for the in-cluster address (ffmpeg input)."""
         params: dict[str, Any] = {"Bucket": self.bucket, "Key": key}
         if download_name:
             params["ResponseContentDisposition"] = f'attachment; filename="{download_name}"'
-        return await self.signer.generate_presigned_url(
+        client = self.client if internal else self.signer
+        return await client.generate_presigned_url(
             "get_object", Params=params, ExpiresIn=ttl or self.settings.signed_url_ttl_seconds
         )
 

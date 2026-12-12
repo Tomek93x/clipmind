@@ -263,7 +263,7 @@ async def run_with_progress(
         raise FfmpegError(f"ffmpeg exited with {proc.returncode}: {err.decode()[-800:]}")
 
 
-async def probe(path: Path) -> ProbeResult:
+async def probe(path: Path | str) -> ProbeResult:
     out = await run(
         [
             "ffprobe", "-v", "error", "-print_format", "json",
@@ -289,7 +289,7 @@ async def probe_image(path: Path) -> tuple[int, int]:
     return int(stream["width"]), int(stream["height"])
 
 
-async def probe_or_reject(path: Path) -> ProbeResult:
+async def probe_or_reject(path: Path | str) -> ProbeResult:
     """ffprobe that turns "not a media file" into a user-facing error instead of a retry."""
     try:
         return await probe(path)
@@ -388,7 +388,7 @@ async def make_sprite(src: Path, out: Path, info: ProbeResult) -> SpriteInfo:
     return plan
 
 
-async def extract_audio(src: Path, out: Path) -> None:
+async def extract_audio(src: Path | str, out: Path) -> None:
     """Mono 16 kHz Opus: small enough to send whole to Gemini, what Whisper expects."""
     await run(
         [

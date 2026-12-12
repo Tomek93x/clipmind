@@ -65,6 +65,8 @@ class Settings(BaseSettings):
 
     # Pipeline
     step_max_tries: int = 3
+    ffmpeg_threads: int = 2
+    stale_step_minutes: int = 15
     transcode_timeout_s: int = 45 * 60
 
     @property

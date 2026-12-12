@@ -38,9 +38,15 @@ def step_payload(step: PipelineStep) -> dict[str, Any]:
     }
 
 
-def create_steps(video: Video, transcription_provider: str, max_attempts: int) -> None:
-    video.steps = [
+def create_steps(
+    session: AsyncSession, video: Video, transcription_provider: str, max_attempts: int
+) -> None:
+    """Add the pending steps of a new video (call :func:`advance` after the commit)."""
+    if video.id is None:
+        video.id = uuid.uuid4()
+    session.add_all(
         PipelineStep(
+            video_id=video.id,
             name=s.name,
             queue=graph.queue_for(s.name, transcription_provider),
             status=StepStatus.PENDING,
@@ -49,7 +55,7 @@ def create_steps(video: Video, transcription_provider: str, max_attempts: int) -
             progress=0.0,
         )
         for s in graph.STEPS
-    ]
+    )
 
 
 async def _locked(session: AsyncSession, video_id: uuid.UUID) -> tuple[Video, list[PipelineStep]]:

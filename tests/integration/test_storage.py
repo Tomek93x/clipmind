@@ -43,12 +43,12 @@ async def test_complete_without_parts_fails(storage: Storage) -> None:
 async def test_presigned_get_expires(storage: Storage) -> None:
     await storage.put_bytes("videos/x/hls/master.m3u8", b"#EXTM3U\n")
     async with httpx.AsyncClient() as http:
-        url = await storage.presign_get("videos/x/hls/master.m3u8", ttl=1)
+        url = await storage.presign_get("videos/x/hls/master.m3u8", ttl=3)
         ok = await http.get(url)
         assert ok.status_code == 200
         assert ok.headers["content-type"] == "application/vnd.apple.mpegurl"
         assert (await http.get(url.split("?")[0])).status_code == 403  # bucket is private
-        await asyncio.sleep(2.1)
+        await asyncio.sleep(4.5)
         assert (await http.get(url)).status_code == 403
 
 
