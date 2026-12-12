@@ -1,0 +1,90 @@
+"""Shared fixtures.
+
+Unit tests need nothing. Integration tests (marker ``integration``) start real services with
+testcontainers – PostgreSQL + pgvector, Redis, MinIO – once per session, lazily: a test run
+that needs no database starts no container.
+"""
+
+import os
+from collections.abc import AsyncIterator, Iterator
+
+import pytest
+
+# Tests never talk to Gemini, whatever the developer's .env says.
+os.environ.update(
+    {
+        "CLIPMIND_ENVIRONMENT": "test",
+        "CLIPMIND_TRANSCRIPTION_PROVIDER": "fake",
+        "CLIPMIND_LLM_PROVIDER": "fake",
+        "CLIPMIND_EMBEDDING_PROVIDER": "fake",
+        "CLIPMIND_GEMINI_API_KEY": "",
+        "CLIPMIND_LOG_FORMAT": "text",
+    }
+)
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from clipmind import db as db_module
+from clipmind.config import get_settings
+
+PGVECTOR_IMAGE = "pgvector/pgvector:pg17"
+REDIS_IMAGE = "redis:7-alpine"
+MINIO_IMAGE = (
+    "cgr.dev/chainguard/minio"
+    "@sha256:8f5871e8b468f4495c6c25abd7823e8b41dd8e74eb3c6befc0447a22bcb24ad5"
+)
+
+
+def reset_caches() -> None:
+    get_settings.cache_clear()
+    db_module.get_engine.cache_clear()
+    db_module.get_sessionmaker.cache_clear()
+
+
+@pytest.fixture(scope="session")
+def postgres_url() -> Iterator[str]:
+    from testcontainers.postgres import PostgresContainer
+
+    with PostgresContainer(
+        PGVECTOR_IMAGE, username="clipmind", password="clipmind", dbname="clipmind", driver=None
+    ) as container:
+        host = container.get_container_host_ip()
+        port = container.get_exposed_port(5432)
+        yield f"postgresql+asyncpg://clipmind:clipmind@{host}:{port}/clipmind"
+
+
+def run_migrations(url: str, revision: str = "head", *, down: bool = False) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    config = Config("alembic.ini")
+    config.attributes["database_url"] = url
+    config.attributes["configure_logger"] = False
+    if down:
+        command.downgrade(config, revision)
+    else:
+        command.upgrade(config, revision)
+
+
+@pytest.fixture(scope="session")
+def migrated_db(postgres_url: str) -> str:
+    os.environ["CLIPMIND_DATABASE_URL"] = postgres_url
+    reset_caches()
+    run_migrations(postgres_url)
+    return postgres_url
+
+
+@pytest.fixture
+async def db(migrated_db: str) -> AsyncIterator[AsyncSession]:
+    """A session on a clean database (all tables truncated after the test)."""
+    sessionmaker = db_module.get_sessionmaker()
+    async with sessionmaker() as session:
+        yield session
+    async with db_module.get_engine().begin() as conn:
+        await conn.execute(
+            text(
+                "TRUNCATE users, videos, pipeline_steps, transcripts, transcript_chunks "
+                "RESTART IDENTITY CASCADE"
+            )
+        )
