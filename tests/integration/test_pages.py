@@ -5,11 +5,11 @@ import re
 import uuid
 
 import pytest
+from test_api import make_ready_video
 
 from clipmind import db as db_module
 from clipmind.models import User, UserKind, Video
 from conftest import AppClient
-from test_api import make_ready_video
 
 pytestmark = pytest.mark.integration
 HTML = {"Accept": "text/html"}
