@@ -62,11 +62,14 @@ TRANSCRIBE_SCHEMA: dict[str, Any] = {
 }
 
 
-def thinking_config(model: str) -> dict[str, Any]:
-    """Least thinking the model allows (Gemini 2.x: budget 0; 3.x rejects it, takes a level)."""
+def thinking_config(model: str, level: str | None = None) -> dict[str, Any]:
+    """Least thinking the model allows (Gemini 2.x: budget 0; 3.x rejects it, takes a level).
+
+    ``level`` overrides it for 3.x models (some, e.g. gemini-3.8-flash, start at "low").
+    """
     if model.startswith(("gemini-1.", "gemini-2.")):
         return {"thinkingBudget": 0}
-    return {"thinkingLevel": "minimal"}
+    return {"thinkingLevel": level or "minimal"}
 
 
 def _error_message(response: httpx.Response) -> str:
@@ -96,12 +99,14 @@ class GeminiClient:
         embedding_model: str = "gemini-embedding-001",
         dim: int = 768,
         retries: int = 2,
+        thinking_level: str | None = None,
     ) -> None:
         self.http = http
         self.model = model
         self.embedding_model = embedding_model
         self.dim = dim
         self.retries = retries
+        self.thinking_level = thinking_level
         self._headers = {"x-goog-api-key": api_key, "content-type": "application/json"}
 
     async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -139,7 +144,7 @@ class GeminiClient:
                 "responseSchema": schema,
                 "temperature": 0.2,
                 "maxOutputTokens": max_tokens,
-                "thinkingConfig": thinking_config(self.model),
+                "thinkingConfig": thinking_config(self.model, self.thinking_level),
             },
         }
         payload = await self._post(f"models/{self.model}:generateContent", body)
@@ -232,7 +237,7 @@ class GeminiClient:
             "generationConfig": {
                 "temperature": 0.3,
                 "maxOutputTokens": 1024,
-                "thinkingConfig": thinking_config(self.model),
+                "thinkingConfig": thinking_config(self.model, self.thinking_level),
             },
         }
         url = f"{API_BASE}/models/{self.model}:streamGenerateContent?alt=sse"
@@ -252,6 +257,12 @@ class GeminiClient:
                 text = _candidate_text(chunk)
                 if text:
                     yield text
+
+    async def complete_json(
+        self, system: str, prompt: str, schema: dict[str, Any], max_tokens: int = 4096
+    ) -> dict[str, Any]:
+        """One structured answer (the evaluation's judge uses it)."""
+        return await self._generate_json(system, [{"text": prompt}], schema, max_tokens)
 
     # --- agent (function calling) -----------------------------------------------------------
 
@@ -273,7 +284,7 @@ class GeminiClient:
             "generationConfig": {
                 "temperature": 0.2,
                 "maxOutputTokens": 1024,
-                "thinkingConfig": thinking_config(self.model),
+                "thinkingConfig": thinking_config(self.model, self.thinking_level),
             },
         }
         payload = await self._post(f"models/{self.model}:generateContent", body)

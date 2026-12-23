@@ -163,6 +163,9 @@ def main(argv: list[str] | None = None) -> int:
     reprocess = sub.add_parser("reprocess-ai")
     reprocess.add_argument("--transcribe", action="store_true", help="also transcribe again")
     reprocess.set_defaults(func=reprocess_ai)
+    from clipmind.evaluation import cli as eval_cli
+
+    eval_cli.add_parser(sub)
     args = parser.parse_args(argv)
     return int(args.func(args))
 

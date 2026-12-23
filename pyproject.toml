@@ -63,6 +63,7 @@ asyncio_default_test_loop_scope = "session"
 markers = [
     "integration: needs Docker (testcontainers: PostgreSQL, Redis, MinIO)",
     "ffmpeg: needs ffmpeg and ffprobe on PATH",
+    "eval: offline RAG evaluation on the demo snapshot (a separate CI job)",
 ]
 
 [tool.coverage.run]

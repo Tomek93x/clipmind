@@ -49,7 +49,24 @@ jobs:
       - name: ffmpeg (transcoding tests)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pip install -e ".[dev]"
-      - run: pytest --cov=clipmind --cov-report=term-missing:skip-covered
+      - run: pytest -m "not eval" --cov=clipmind --cov-report=term-missing:skip-covered
+
+  eval:
+    name: RAG evaluation (offline retrieval)
+    runs-on: ubuntu-latest
+    env:
+      # Demo chunks from eval/snapshot.json.gz, query embeddings from eval/cache.json: no
+      # network, no LLM. Hit rate@k and MRR must match eval/results.json for every variant.
+      CLIPMIND_REQUIRE_INTEGRATION: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: pytest -m eval -v
 
   chart:
     name: Helm chart
@@ -75,7 +92,7 @@ jobs:
 
   image:
     name: Docker image
-    needs: [lint, test, chart]
+    needs: [lint, test, eval, chart]
     runs-on: ubuntu-latest
     permissions:
       contents: read

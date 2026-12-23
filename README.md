@@ -45,7 +45,9 @@ na licencji CC BY 2.0 BE, z podanym autorem i źródłem.
   - wybór jakości (Auto/ręcznie), napisy, prędkość, pełny ekran, skróty klawiszowe;
   - transkrypcja zsynchronizowana z obrazem (kliknięcie zdania przewija film), z filtrem.
 - **Wyszukiwanie semantyczne** w jednym filmie i we wszystkich: pgvector (HNSW, kosinus) na
-  oknach całych zdań. Wynik to moment z klatką i linkiem do tej sekundy.
+  oknach całych zdań. Wynik to moment z klatką i linkiem do tej sekundy. Przełącznik
+  `CLIPMIND_SEARCH_MODE=hybrid` dokłada pełny tekst PostgreSQL (`tsvector`, GIN) łączony
+  z wektorami przez Reciprocal Rank Fusion. Domyślny tryb wybrała ewaluacja (niżej).
 - **Czat o filmie:** strumień tokenów (SSE), RAG po transkrypcji i źródła jako znaczniki czasu.
   Znacznik w odpowiedzi staje się linkiem tylko wtedy, gdy mieści się w pobranym fragmencie.
   **Ochrona przed prompt injection** z treści filmu: separacja danych, neutralizacja,
@@ -136,6 +138,13 @@ Pytanie w czacie to zwykły `POST`, którego odpowiedź jest strumieniem SSE czy
 `fetch`. WebSocket dodałby stan połączenia, własny protokół i osobną ścieżkę uwierzytelnienia,
 a dwukierunkowość nic by tu nie dała.
 
+**Wyszukiwanie hybrydowe za przełącznikiem, domyślnie same wektory.** Hybryda działa jak w
+JobRadarze: pełny tekst PostgreSQL plus pgvector, połączone przez RRF w jednym zapytaniu SQL.
+Do pełnego tekstu trafiają tylko słowa rzadkie w przeszukiwanych fragmentach, bo
+`ts_rank_cd` nie zna IDF. Mimo to ewaluacja nie pokazała przewagi hybrydy nad samymi
+embeddingami Gemini. Domyślny tryb wynika z pomiaru, nie z intuicji, a szczegóły są w
+[docs/evaluation.md](docs/evaluation.md).
+
 **Agent jako graf LangGraph, odpowiedź poza pętlą narzędzi.** Graf ma trzy węzły:
 `plan` (krok modelu z narzędziami), `tools` (wykonanie wywołań) i `respond` (strumień
 odpowiedzi). Pętla `plan ⇄ tools` tylko zbiera materiał, a odpowiedź pisze ostatni węzeł z tym
@@ -156,6 +165,25 @@ bez zmian.
 **Własne ponowienia zamiast ponowień arq.** Stan etapu (próba, błąd, postęp) musi być w bazie,
 widoczny w UI i odporny na restart workera. Zmiany stanu idą pod blokadą wiersza filmu, a
 zadania trafiają do kolejki dopiero po commicie.
+
+## Ewaluacja RAG
+
+48 pytań testowych do czterech filmów demo, każde z oczekiwanym filmem i momentem odpowiedzi
+([`eval/questions.json`](eval/questions.json)). Wyszukiwanie przeszukuje wszystkie filmy
+naraz. Wierność odpowiedzi czatu ocenia LLM jako sędzia (`gemini-3.6-flash`) teza po tezie
+względem pobranych fragmentów. Metodyka, wyniki po języku pytania, wrażliwość na próg i
+wnioski są w [docs/evaluation.md](docs/evaluation.md).
+
+<!-- eval-table:start -->
+| Wyszukiwanie | Hit@1 | Hit@3 | Hit@5 | MRR@5 |
+|---|---|---|---|---|
+| Wektorowe (pgvector, kosinus) | 75,0% | 93,8% | 95,8% | 0,838 |
+| Hybrydowe: pełny tekst + wektory, RRF, słowa z ≤ 20% fragmentów | 77,1% | 87,5% | 93,8% | 0,838 |
+| Hybrydowe bez filtra słów (wszystkie słowa pytania) | 72,9% | 85,4% | 91,7% | 0,806 |
+<!-- eval-table:end -->
+
+Lekki wariant (samo wyszukiwanie z zapisanych embeddingów, bez sieci i bez LLM) działa w CI
+jako osobne zadanie. Liczby z tej tabeli muszą się w nim odtworzyć co do pytania.
 
 ## Uruchomienie
 
