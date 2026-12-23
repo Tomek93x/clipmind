@@ -51,7 +51,8 @@ class Settings(BaseSettings):
     whisper_cache_dir: str | None = None
     llm_timeout_seconds: float = 120.0
     # Transcript search for the search box and the chat: vectors alone, or fused with full text.
-    search_mode: Literal["vector", "hybrid"] = "hybrid"
+    # Vectors by default: on the demo set hybrid did not beat them (docs/evaluation.md).
+    search_mode: Literal["vector", "hybrid"] = "vector"
     agent_max_steps: int = 4  # tool-calling rounds of the chat agent before it must answer
     agent_timeout_seconds: float = 30.0  # time for tool calling; the answer streams after it
 

@@ -4,8 +4,13 @@
 * ``hybrid``: the same vector ranking fused with PostgreSQL full-text search
   (``search_vector @@ tsquery``, ordered by ``ts_rank_cd``) by Reciprocal Rank Fusion:
   score = sum over the rankings of 1 / (k + rank). A chunk high on both lists wins; one found
-  by a single side still gets a place. Names and rare terms ("xpdf", "Okular") are where full
+  by a single side still gets a place. Names and rare terms ("xpdf", "Argilla") are where full
   text helps: an embedding of a short question blurs them.
+
+``ts_rank_cd`` has no inverse document frequency: a word present in most chunks ("readme" in a
+talk about READMEs) weighs as much as a rare name and floods the text ranking with noise. So
+the full-text query keeps only the question's words found in at most ``MAX_DF`` of the
+searched chunks (the ``max_df`` of classic retrieval); the evaluation shows the difference.
 
 The mode comes from ``CLIPMIND_SEARCH_MODE``; the evaluation (``clipmind eval``) compares both.
 """
@@ -28,6 +33,7 @@ from clipmind.models import TranscriptChunk, Video
 RRF_K = 60  # the constant from the original RRF paper (Cormack et al., 2009)
 CANDIDATES = 50  # how deep each side's ranking goes
 MAX_TERMS = 12
+MAX_DF = 0.2  # words in more of the searched chunks than this do not go to full-text search
 _WORD = re.compile(r"\w+", re.UNICODE)
 
 
@@ -75,27 +81,56 @@ def query_terms(text: str) -> list[str]:
     return list(dict.fromkeys(w.strip("_") for w in words if len(w.strip("_")) > 1))[:MAX_TERMS]
 
 
-def text_query(text: str) -> ColumnElement[Any] | None:
+def text_query(text: str | Sequence[str]) -> ColumnElement[Any] | None:
     """Any of the words (English stemming, stop words dropped): a question is not a filter.
 
     ``ts_rank_cd`` then prefers chunks that match more of the words, close together.
     """
-    terms = query_terms(text)
+    terms = query_terms(text) if isinstance(text, str) else list(text)
     if not terms:
         return None
     return func.to_tsquery("english", " | ".join(terms))
 
 
+async def informative_terms(
+    session: AsyncSession,
+    terms: Sequence[str],
+    video_ids: Sequence[uuid.UUID],
+    max_df: float = MAX_DF,
+) -> list[str]:
+    """The terms found in at most ``max_df`` of the chunks of ``video_ids`` (one query)."""
+    if not terms:
+        return []
+    counts = [
+        func.count().filter(TranscriptChunk.search_vector.op("@@")(func.to_tsquery("english", t)))
+        for t in terms
+    ]
+    row = (
+        await session.execute(
+            select(func.count(), *counts).where(TranscriptChunk.video_id.in_(video_ids))
+        )
+    ).one()
+    total = int(row[0])
+    if total == 0:
+        return []
+    return [t for t, df in zip(terms, row[1:], strict=True) if 0 < int(df) <= max_df * total]
+
+
 def _ranked(
     video_ids: Sequence[uuid.UUID], order: ColumnElement[Any], where: ColumnElement[Any] | None
 ) -> Select[Any]:
+    # Ties are broken by content (moment, text), not by the surrogate id: the same data must
+    # rank the same in every database (the evaluation reproduces its numbers from a snapshot).
+    tie_break = (TranscriptChunk.start, TranscriptChunk.text)
     query = select(
         TranscriptChunk.id.label("chunk_id"),
-        func.row_number().over(order_by=(order, TranscriptChunk.id)).label("rank"),
+        TranscriptChunk.start.label("start"),
+        TranscriptChunk.text.label("text"),
+        func.row_number().over(order_by=(order, *tie_break)).label("rank"),
     ).where(TranscriptChunk.video_id.in_(video_ids))
     if where is not None:
         query = query.where(where)
-    return query.order_by(order, TranscriptChunk.id).limit(CANDIDATES)
+    return query.order_by(order, *tie_break).limit(CANDIDATES)
 
 
 async def rank_chunks(
@@ -106,12 +141,22 @@ async def rank_chunks(
     *,
     mode: SearchMode,
     limit: int,
+    max_df: float | None = MAX_DF,
 ) -> list[Ranked]:
-    """Chunks of ``video_ids`` best first, in one SQL query (two ranked CTEs, FULL JOIN)."""
+    """Chunks of ``video_ids`` best first, in one SQL query (two ranked CTEs, FULL JOIN).
+
+    ``max_df=None`` sends every word of the question to full-text search (the evaluation
+    compares it with the filtered query).
+    """
     vec = _ranked(video_ids, TranscriptChunk.embedding.cosine_distance(vector), None).cte(
         "vector_ranked"
     )
-    tsquery = text_query(query) if mode is SearchMode.HYBRID else None
+    tsquery = None
+    if mode is SearchMode.HYBRID:
+        terms = query_terms(query)
+        if max_df is not None:
+            terms = await informative_terms(session, terms, video_ids, max_df)
+        tsquery = text_query(terms)
     if tsquery is None:
         stmt = select(vec.c.chunk_id, (1.0 / (RRF_K + vec.c.rank)).label("score"), vec.c.rank)
         rows = (await session.execute(stmt.order_by(vec.c.rank).limit(limit))).all()
@@ -123,13 +168,15 @@ async def rank_chunks(
     )
     zero = literal(0.0)
     chunk_id = func.coalesce(text.c.chunk_id, vec.c.chunk_id)
+    start = func.coalesce(text.c.start, vec.c.start)
+    content = func.coalesce(text.c.text, vec.c.text)
     score = func.coalesce(1.0 / (RRF_K + text.c.rank), zero) + func.coalesce(
         1.0 / (RRF_K + vec.c.rank), zero
     )
     stmt = (
         select(chunk_id.label("chunk_id"), score.label("score"), text.c.rank, vec.c.rank)
         .select_from(text.join(vec, text.c.chunk_id == vec.c.chunk_id, full=True))
-        .order_by(literal_column("score").desc(), literal_column("chunk_id"))
+        .order_by(literal_column("score").desc(), start, content)
         .limit(limit)
     )
     rows = (await session.execute(stmt)).all()
@@ -197,10 +244,13 @@ async def retrieve_chunks(
     *,
     k: int = 5,
     mode: SearchMode = SearchMode.VECTOR,
+    max_df: float | None = MAX_DF,
 ) -> list[TranscriptChunk]:
     """Top ``k`` chunks for a question, best first (RAG retrieval; also the evaluation)."""
     vector = await embedder.embed_query(question.strip()[:1000])
-    ranked = await rank_chunks(session, vector, question, video_ids, mode=mode, limit=k)
+    ranked = await rank_chunks(
+        session, vector, question, video_ids, mode=mode, limit=k, max_df=max_df
+    )
     rows = await session.scalars(
         select(TranscriptChunk).where(TranscriptChunk.id.in_([r.chunk_id for r in ranked]))
     )

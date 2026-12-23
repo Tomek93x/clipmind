@@ -72,7 +72,7 @@ async def test_hybrid_finds_a_rare_term_the_embedding_misses(db: AsyncSession) -
         [
             ("Something semantically close but without the name.", axis(0)),  # similar vector
             ("Poppler started as a fork of xpdf.", axis(1)),  # orthogonal vector, exact word
-            ("Unrelated closing remarks.", axis(2)),
+            *((f"Unrelated remarks number {i}.", axis(2 + i)) for i in range(8)),
         ],
     )
     embedder = AxisEmbedder()
@@ -97,7 +97,13 @@ async def test_rrf_scores_sum_both_rankings(db: AsyncSession) -> None:
         ],
     )
     ranked = await search_service.rank_chunks(
-        db, axis(0), "pgvector embeddings", [video.id], mode=SearchMode.HYBRID, limit=10
+        db,
+        axis(0),
+        "pgvector embeddings",
+        [video.id],
+        mode=SearchMode.HYBRID,
+        limit=10,
+        max_df=None,  # every word goes to full text: the fusion arithmetic alone
     )
     assert len(ranked) == 3
     for r in ranked:
@@ -113,6 +119,20 @@ async def test_rrf_scores_sum_both_rankings(db: AsyncSession) -> None:
     )
     assert all(r.text_rank is None for r in vector)
     assert [r.vector_rank for r in vector] == [1, 2, 3]
+
+
+async def test_words_found_in_most_chunks_do_not_go_to_full_text(db: AsyncSession) -> None:
+    chunks = [(f"readme tips part {i}", axis(i)) for i in range(9)]
+    chunks.append(("a readme for Argilla", axis(9)))
+    video = await make_video(db, chunks)
+    terms = await search_service.informative_terms(
+        db, ["readme", "argilla", "tips", "nothing"], [video.id], max_df=0.2
+    )
+    assert terms == ["argilla"]  # readme: 10/10 chunks, tips: 9/10, nothing: no match
+    ranked = await search_service.rank_chunks(
+        db, axis(0), "readme argilla", [video.id], mode=SearchMode.HYBRID, limit=10
+    )
+    assert [r.chunk_id for r in ranked if r.text_rank is not None] == [10]
 
 
 async def test_queries_without_words_or_with_tsquery_syntax_are_safe(db: AsyncSession) -> None:
