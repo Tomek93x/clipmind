@@ -153,7 +153,9 @@ async def _hits(
     except HTTPException as exc:
         return {"query": q, "hits": [], "error": exc.detail}
     scope = await video_service.searchable_video_ids(db, user)
-    hits = await search_service.search(db, providers.embedder, q, scope)
+    hits = await search_service.search(
+        db, providers.embedder, q, scope, mode=search_service.SearchMode(settings.search_mode)
+    )
     return {"query": q, "hits": hits, "error": None}
 
 

@@ -228,7 +228,9 @@ async def search(
     scope = [video] if video is not None and video in allowed else allowed
     if video is not None and video not in allowed:
         scope = []
-    hits = await search_service.search(db, providers.embedder, q, scope)
+    hits = await search_service.search(
+        db, providers.embedder, q, scope, mode=search_service.SearchMode(settings.search_mode)
+    )
     return {
         "query": q,
         "results": [

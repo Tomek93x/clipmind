@@ -117,6 +117,7 @@ class AgentContext:
     question: str
     history: list[ChatTurn] = field(default_factory=list)
     max_steps: int = 4
+    search_mode: search_service.SearchMode = search_service.SearchMode.VECTOR
     deadline: float = 0.0  # time.monotonic() after which no more tools are called
 
 
@@ -163,7 +164,7 @@ async def tool_search_transcripts(
     k = max(1, min(_int(args.get("k"), 4), 6))
     async with ctx.sessions() as session:
         found = await search_service.retrieve_sources(
-            session, ctx.embedder, query, ctx.video_id, k=k
+            session, ctx.embedder, query, ctx.video_id, k=k, mode=ctx.search_mode
         )
     return {"fragments": [_source_json(s) for s in found]}, found, []
 
@@ -354,7 +355,7 @@ async def respond(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str
         # The model answered without tools (or failed): plain RAG retrieval of the question.
         async with ctx.sessions() as session:
             collected = await search_service.retrieve_sources(
-                session, ctx.embedder, ctx.question, ctx.video_id
+                session, ctx.embedder, ctx.question, ctx.video_id, mode=ctx.search_mode
             )
     sources = merge_sources(collected)
     write({"event": "sources", "data": sources_payload(sources)})

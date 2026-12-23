@@ -146,6 +146,7 @@ async def chat(
         raise HTTPException(409, "Czat będzie dostępny po przetworzeniu filmu.")
     await enforce(request, Limit("llm", settings.llm_requests_per_ip_hour, 3600))
     history = chat_service.parse_history(body.history)
+    search_mode = search_service.SearchMode(settings.search_mode)
     headers = {"X-Accel-Buffering": "no", "Cache-Control": "no-cache"}
     if body.mode == "agent":
         context = agent_service.AgentContext(
@@ -156,6 +157,7 @@ async def chat(
             question=body.question,
             history=history,
             max_steps=settings.agent_max_steps,
+            search_mode=search_mode,
         )
         return EventSourceResponse(
             agent_service.agent_events(context, budget_seconds=settings.agent_timeout_seconds),
@@ -163,7 +165,7 @@ async def chat(
             headers=headers,
         )
     sources = await search_service.retrieve_sources(
-        db, providers.embedder, body.question, ctx.video.id
+        db, providers.embedder, body.question, ctx.video.id, mode=search_mode
     )
     return EventSourceResponse(
         chat_service.answer_events(providers.llm, body.question, sources, history),
