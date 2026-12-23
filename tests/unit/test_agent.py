@@ -349,6 +349,9 @@ async def test_fake_llm_policy_picks_one_tool_from_the_question() -> None:
     assert await first_call("Co jest w 1:05?") == ToolCall("get_segment", {"time": 65})
     search = await first_call("What is pgvector?")
     assert search.name == "search_transcripts" and search.args["query"] == "What is pgvector?"
+    first = agent.initial_state("What is pgvector?", [])["messages"]
+    reply = await llm.agent_step("", first, agent.TOOLS)
+    assert reply.tool_calls[0].args["query"] == "What is pgvector?"  # the question alone
     done = await llm.agent_step(
         "", [AgentMessage("user", "q"), AgentMessage("tool", result={})], agent.TOOLS
     )

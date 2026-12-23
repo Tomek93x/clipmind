@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 
 from clipmind.ai import fallback
-from clipmind.ai.prompts import ChatRequest
+from clipmind.ai.prompts import QUESTION_LABEL, ChatRequest
 from clipmind.ai.types import (
     AgentMessage,
     AgentReply,
@@ -177,7 +177,8 @@ class FakeLLM:
         """
         if any(m.role == "tool" for m in messages):
             return AgentReply(text="GOTOWE", tool_calls=[])
-        question = next((m.text for m in reversed(messages) if m.role == "user"), "")
+        message = next((m.text for m in reversed(messages) if m.role == "user"), "")
+        question = message.rpartition(QUESTION_LABEL)[2].strip()
         available = {t.name for t in tools}
         time = _TIME.search(question)
         if _QUIZ.search(question) and "generate_quiz" in available:

@@ -94,3 +94,13 @@ async def test_model_failure_mid_answer_ends_with_error() -> None:
     llm = StreamLLM(["Najpierw ", "potem"], fail_after=1)
     events = await collect(llm, ChatRequest("q", SOURCES))
     assert [name for name, _ in events] == ["token", "error"]
+
+
+async def test_fake_provider_is_logged_as_the_extractive_path(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    llm = StreamLLM(["x"])
+    llm.name = "fake"
+    with caplog.at_level(logging.INFO, logger="clipmind.services.chat"):
+        await collect(llm, ChatRequest("q", SOURCES))
+    assert "chat path=extractive mode=rag llm=fake" in caplog.text

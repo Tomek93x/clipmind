@@ -136,6 +136,8 @@ class ChatRequest:
         )
 
 
+QUESTION_LABEL = "Pytanie użytkownika:"  # introduces the question in the agent's first message
+
 AGENT_SYSTEM = f"""Jesteś agentem, który zbiera materiał do odpowiedzi na pytanie o jeden film. \
 Masz narzędzia do przeszukiwania jego transkrypcji. {DATA_RULE}
 

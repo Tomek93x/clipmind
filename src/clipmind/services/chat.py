@@ -54,7 +54,8 @@ async def answer_tokens(
     """``token`` events of the answer, then ``done`` with the valid citations.
 
     Paths, logged as ``chat path=...``: ``no_match`` (no fragment and nothing else to go on:
-    a fixed answer, no model call), ``llm`` (the model answered), ``fallback`` (the model
+    a fixed answer, no model call), ``llm`` (the model answered), ``extractive`` (the ``fake``
+    provider: fragments without a model), ``fallback`` (the model
     failed before its first token: the extractive answer instead). A failure mid-answer ends
     with ``error``: half an answer followed by the fragments would read as one text.
     """
@@ -66,7 +67,7 @@ async def answer_tokens(
         return
     sanitizer = safety.StreamSanitizer()
     answer: list[str] = []
-    path = "llm"
+    path = "extractive" if llm.name == "fake" else "llm"
     try:
         async for token in llm.chat_stream(request):
             clean = sanitizer.feed(token)

@@ -34,7 +34,7 @@ from langgraph.runtime import Runtime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clipmind.ai import safety
-from clipmind.ai.prompts import AGENT_SYSTEM, ChatRequest, ChatTurn
+from clipmind.ai.prompts import AGENT_SYSTEM, QUESTION_LABEL, ChatRequest, ChatTurn
 from clipmind.ai.providers import LLM, Embedder
 from clipmind.ai.transcript import segments_from_json
 from clipmind.ai.types import AgentMessage, Segment, Source, ToolCall, ToolSpec
@@ -426,7 +426,7 @@ def initial_state(question: str, history: Sequence[ChatTurn]) -> AgentState:
         f"{'Użytkownik' if t.role == 'user' else 'Asystent'}: {t.text}\n" for t in history
     )
     text = (f"Wcześniejsza rozmowa:\n{context}\n" if context else "") + (
-        f"Pytanie użytkownika: {question}"
+        f"{QUESTION_LABEL} {question}"
     )
     return {
         "messages": [AgentMessage(role="user", text=text)],
