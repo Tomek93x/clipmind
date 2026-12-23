@@ -118,7 +118,7 @@ async def informative_terms(
 
 def _ranked(
     video_ids: Sequence[uuid.UUID], order: ColumnElement[Any], where: ColumnElement[Any] | None
-) -> Select[Any]:
+) -> Select[int, float, str, Any]:
     # Ties are broken by content (moment, text), not by the surrogate id: the same data must
     # rank the same in every database (the evaluation reproduces its numbers from a snapshot).
     tie_break = (TranscriptChunk.start, TranscriptChunk.text)
@@ -179,8 +179,8 @@ async def rank_chunks(
         .order_by(literal_column("score").desc(), start, content)
         .limit(limit)
     )
-    rows = (await session.execute(stmt)).all()
-    return [Ranked(int(r[0]), float(r[1]), _rank(r[2]), _rank(r[3])) for r in rows]
+    fused = (await session.execute(stmt)).all()
+    return [Ranked(int(r[0]), float(r[1]), _rank(r[2]), _rank(r[3])) for r in fused]
 
 
 def _rank(value: Any) -> int | None:
