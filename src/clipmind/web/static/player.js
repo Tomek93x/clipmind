@@ -423,6 +423,7 @@
   const chatLog = $("[data-chat-log]");
   const chatForm = $("[data-chat-form]");
   const history = [];
+  const agentMode = $("[data-chat-agent]");
   const TS = /\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]/g;
 
   function renderAnswer(el, text, sources, final, valid) {
@@ -468,7 +469,7 @@
       const response = await fetch(data.chat, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf(), Accept: "text/event-stream" },
-        body: JSON.stringify({ question, history: history.slice(-6) }),
+        body: JSON.stringify({ question, history: history.slice(-6), mode: agentMode && agentMode.checked ? "agent" : "rag" }),
       });
       if (!response.ok) {
         let message = "Nie udało się wysłać pytania.";
@@ -494,7 +495,14 @@
           });
           if (!payload) continue;
           const value = JSON.parse(payload);
-          if (event === "sources") {
+          if (event === "tool") {
+            // Agent mode: each tool call shows up as a step until the answer starts.
+            const step = document.createElement("div");
+            step.className = "text-[11px] italic text-slate-500";
+            step.textContent = `🔧 ${value.label}`;
+            chatLog.insertBefore(step, botEl);
+            chatLog.scrollTop = chatLog.scrollHeight;
+          } else if (event === "sources") {
             sources = value;
             sourcesEl.innerHTML = sources.length ? "Źródła: " : "";
             sources.forEach((s) => {

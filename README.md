@@ -50,6 +50,13 @@ na licencji CC BY 2.0 BE, z podanym autorem i źródłem.
   Znacznik w odpowiedzi staje się linkiem tylko wtedy, gdy mieści się w pobranym fragmencie.
   **Ochrona przed prompt injection** z treści filmu: separacja danych, neutralizacja,
   oznaczanie podejrzanych fragmentów, usuwanie linków z odpowiedzi.
+- **Tryb agenta w czacie (LangGraph):** model sam wybiera narzędzia przez function calling:
+  `search_transcripts` (wyszukiwanie w transkrypcji), `get_segment` (fragment po znaczniku
+  czasu) i `generate_quiz` (quiz filmu albo przedziału). Kolejne kroki widać w czacie na żywo.
+  Agent ma limit kroków i budżet czasu; po ich wyczerpaniu albo przy błędzie modelu odpowiada
+  na podstawie tego, co już zebrał, a gdy nie zebrał nic, wraca do zwykłego RAG. Odpowiedź
+  powstaje tą samą drogą co w zwykłym czacie: strumień SSE, ochrona przed linkami i weryfikacja
+  znaczników. Domyślnym trybem pozostaje zwykły czat RAG.
 - **Biblioteka i udostępnianie:** statusy przetwarzania odświeżane na żywo, link do
   udostępnienia (token) z możliwością wyłączenia, usuwanie filmu z plikami.
 - **Interfejs:** HTMX + Tailwind, bez SPA, tryb jasny i ciemny, wersja mobilna, CSP bez
@@ -128,6 +135,15 @@ z serwera do przeglądarki. SSE to zwykłe HTTP:
 Pytanie w czacie to zwykły `POST`, którego odpowiedź jest strumieniem SSE czytanym przez
 `fetch`. WebSocket dodałby stan połączenia, własny protokół i osobną ścieżkę uwierzytelnienia,
 a dwukierunkowość nic by tu nie dała.
+
+**Agent jako graf LangGraph, odpowiedź poza pętlą narzędzi.** Graf ma trzy węzły:
+`plan` (krok modelu z narzędziami), `tools` (wykonanie wywołań) i `respond` (strumień
+odpowiedzi). Pętla `plan ⇄ tools` tylko zbiera materiał, a odpowiedź pisze ostatni węzeł z tym
+samym promptem i tymi samymi zabezpieczeniami co zwykły czat. Dzięki temu znaczniki czasu w
+odpowiedzi agenta da się zweryfikować dokładnie tak samo, a tryb agenta nie wymaga drugiej
+ścieżki bezpieczeństwa. Narzędzia działają na wywołaniach funkcji Gemini przez REST, bez
+LangChaina: z LangGrapha biorę tylko graf stanów i strumień zdarzeń. Odpowiedzi modelu wracają
+do niego w niezmienionej postaci, bo Gemini 3 wymaga odesłania sygnatur myślenia.
 
 **S3 multipart zamiast tus.** tus wymaga serwera przyjmującego bajty. Przy multipart bajty idą
 od razu do MinIO, a API tylko podpisuje URL-e i składa plik z listy części, którą samo pobiera

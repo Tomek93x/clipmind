@@ -3,7 +3,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
@@ -11,9 +11,11 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from clipmind.ai.transcript import segments_from_json, to_webvtt
+from clipmind.db import get_sessionmaker
 from clipmind.models import Transcript, VideoStatus
 from clipmind.pipeline import events
 from clipmind.pipeline.orchestrator import step_payload
+from clipmind.services import agent as agent_service
 from clipmind.services import chat as chat_service
 from clipmind.services import playback
 from clipmind.services import search as search_service
@@ -128,6 +130,7 @@ async def progress_events(ctx: Owned, request: Request) -> EventSourceResponse:
 class ChatBody(BaseModel):
     question: str = Field(min_length=1, max_length=chat_service.MAX_QUESTION)
     history: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
+    mode: Literal["rag", "agent"] = "rag"
 
 
 @router.post("/chat", dependencies=[Depends(verify_csrf)])
@@ -142,12 +145,28 @@ async def chat(
     if ctx.video.status != VideoStatus.READY:
         raise HTTPException(409, "Czat będzie dostępny po przetworzeniu filmu.")
     await enforce(request, Limit("llm", settings.llm_requests_per_ip_hour, 3600))
+    history = chat_service.parse_history(body.history)
+    headers = {"X-Accel-Buffering": "no", "Cache-Control": "no-cache"}
+    if body.mode == "agent":
+        context = agent_service.AgentContext(
+            llm=providers.llm,
+            embedder=providers.embedder,
+            sessions=get_sessionmaker(),
+            video_id=ctx.video.id,
+            question=body.question,
+            history=history,
+            max_steps=settings.agent_max_steps,
+        )
+        return EventSourceResponse(
+            agent_service.agent_events(context, budget_seconds=settings.agent_timeout_seconds),
+            ping=15,
+            headers=headers,
+        )
     sources = await search_service.retrieve_sources(
         db, providers.embedder, body.question, ctx.video.id
     )
-    history = chat_service.parse_history(body.history)
     return EventSourceResponse(
         chat_service.answer_events(providers.llm, body.question, sources, history),
         ping=15,
-        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
+        headers=headers,
     )

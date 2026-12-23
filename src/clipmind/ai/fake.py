@@ -3,8 +3,9 @@
 * ``FakeTranscriber`` – a canned technical monologue spread over the film's duration;
 * ``FakeEmbedder`` – the hashing trick on word stems: lexical, but similar texts get similar
   vectors, so search and RAG behave sensibly without a model;
-* ``FakeLLM`` – an extractive "analysis" (chapters at the quarters, frequent words as tags) and
-  a chat answer stitched from the retrieved fragments, streamed word by word.
+* ``FakeLLM`` – an extractive "analysis" (chapters at the quarters, frequent words as tags), a
+  chat answer stitched from the retrieved fragments, streamed word by word, and a rule-based
+  agent policy (one tool picked from the question, then done).
 """
 
 import asyncio
@@ -17,11 +18,15 @@ from pathlib import Path
 
 from clipmind.ai.prompts import ChatRequest
 from clipmind.ai.types import (
+    AgentMessage,
+    AgentReply,
     Analysis,
     Chapter,
     KeyMoment,
     QuizQuestion,
     Segment,
+    ToolCall,
+    ToolSpec,
     TranscriptResult,
 )
 from clipmind.media import Progress, format_ts
@@ -41,6 +46,8 @@ SCRIPT = [
     "Thank you for watching, and see you in the next video.",
 ]
 _WORD = re.compile(r"\w+", re.UNICODE)
+_TIME = re.compile(r"\b(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\b")
+_QUIZ = re.compile(r"quiz|test wiedzy|pytania kontrolne|sprawdź mnie|quiz me", re.IGNORECASE)
 _STOP = (
     "the and that this with from into when then they them their there what which every "
     "about your have will would could should does were been than also just more most very "
@@ -162,6 +169,33 @@ class FakeLLM:
                 sentence = source.text.split(". ")[0].strip().rstrip(".")
                 parts.append(f"{sentence} [{format_ts(source.start)}].")
             answer = " ".join(parts)
+        if request.notes:
+            answer += " " + request.notes[0].splitlines()[0]
         for word in answer.split(" "):
             await asyncio.sleep(self.delay)
             yield word + " "
+
+    async def agent_step(
+        self, system: str, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]
+    ) -> AgentReply:
+        """One tool for the first step, chosen from the question; then done.
+
+        A quiz request calls ``generate_quiz``, a timestamp in the question ``get_segment``,
+        anything else ``search_transcripts`` with the question as the query.
+        """
+        if any(m.role == "tool" for m in messages):
+            return AgentReply(text="GOTOWE", tool_calls=[])
+        question = next((m.text for m in reversed(messages) if m.role == "user"), "")
+        available = {t.name for t in tools}
+        time = _TIME.search(question)
+        if _QUIZ.search(question) and "generate_quiz" in available:
+            call = ToolCall("generate_quiz", {})
+        elif time and "get_segment" in available:
+            hours, minutes, seconds = time.groups()
+            at = int(hours or 0) * 3600 + int(minutes) * 60 + int(seconds)
+            call = ToolCall("get_segment", {"time": at})
+        elif "search_transcripts" in available:
+            call = ToolCall("search_transcripts", {"query": question})
+        else:
+            return AgentReply(text="GOTOWE", tool_calls=[])
+        return AgentReply(text="", tool_calls=[call])

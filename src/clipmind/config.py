@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     whisper_model: str = "base"
     whisper_cache_dir: str | None = None
     llm_timeout_seconds: float = 120.0
+    agent_max_steps: int = 4  # tool-calling rounds of the chat agent before it must answer
+    agent_timeout_seconds: float = 30.0  # time for tool calling; the answer streams after it
 
     # Limits
     guest_max_duration_s: int = 5 * 60

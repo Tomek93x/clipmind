@@ -1,4 +1,4 @@
-"""Google Gemini over REST (no SDK): transcription from audio, analysis, streamed chat, embeddings.
+"""Google Gemini over REST (no SDK): transcription, analysis, chat, tool calling, embeddings.
 
 The API key travels in the ``x-goog-api-key`` header, never in a URL (URLs end up in logs).
 """
@@ -18,7 +18,15 @@ from clipmind import media
 from clipmind.ai import prompts
 from clipmind.ai.providers import ProviderError
 from clipmind.ai.transcript import clean_segments, offset_segments
-from clipmind.ai.types import Analysis, Segment, TranscriptResult
+from clipmind.ai.types import (
+    AgentMessage,
+    AgentReply,
+    Analysis,
+    Segment,
+    ToolCall,
+    ToolSpec,
+    TranscriptResult,
+)
 from clipmind.media import Progress
 
 log = logging.getLogger(__name__)
@@ -245,6 +253,48 @@ class GeminiClient:
                 if text:
                     yield text
 
+    # --- agent (function calling) -----------------------------------------------------------
+
+    async def agent_step(
+        self, system: str, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]
+    ) -> AgentReply:
+        body = {
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": agent_contents(messages),
+            "tools": [
+                {
+                    "functionDeclarations": [
+                        {"name": t.name, "description": t.description, "parameters": t.parameters}
+                        for t in tools
+                    ]
+                }
+            ],
+            "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
+            "generationConfig": {
+                "temperature": 0.2,
+                "maxOutputTokens": 1024,
+                "thinkingConfig": thinking_config(self.model),
+            },
+        }
+        payload = await self._post(f"models/{self.model}:generateContent", body)
+        try:
+            parts = list(payload["candidates"][0]["content"]["parts"])
+        except (KeyError, IndexError, TypeError):
+            parts = []
+        calls = [
+            ToolCall(
+                name=str(p["functionCall"].get("name", "")),
+                args=dict(p["functionCall"].get("args") or {}),
+                call_id=p["functionCall"].get("id"),
+            )
+            for p in parts
+            if isinstance(p, dict) and isinstance(p.get("functionCall"), dict)
+        ]
+        text = "".join(
+            str(p.get("text", "")) for p in parts if isinstance(p, dict) and not p.get("thought")
+        )
+        return AgentReply(text=text, tool_calls=calls, raw=parts)
+
     # --- embeddings -------------------------------------------------------------------------
 
     async def _embed(self, texts: Sequence[str], task: str) -> list[list[float]]:
@@ -281,3 +331,37 @@ def _normalize(values: list[float]) -> list[float]:
     stored vectors are normalised anyway so that dot product and cosine agree."""
     norm = sum(v * v for v in values) ** 0.5
     return [v / norm for v in values] if norm else values
+
+
+def agent_contents(messages: Sequence[AgentMessage]) -> list[dict[str, Any]]:
+    """Agent turns as Gemini ``contents``.
+
+    A model turn is sent back exactly as Gemini returned it (``raw``): Gemini 3 rejects function
+    calls whose thought signature is missing. All results of one step go in a single turn, as
+    many function responses as there were calls.
+    """
+    contents: list[dict[str, Any]] = []
+    for m in messages:
+        if m.role == "user":
+            contents.append({"role": "user", "parts": [{"text": m.text}]})
+        elif m.role == "model":
+            parts = m.raw or ([{"text": m.text}] if m.text else []) + [
+                {"functionCall": {"name": c.name, "args": c.args}} for c in m.tool_calls
+            ]
+            contents.append({"role": "model", "parts": parts or [{"text": ""}]})
+        else:
+            call = m.tool_call
+            response: dict[str, Any] = {
+                "name": call.name if call else "",
+                "response": m.result or {},
+            }
+            if call is not None and call.call_id:
+                response["id"] = call.call_id
+            part = {"functionResponse": response}
+            if contents and contents[-1].get("_tool"):
+                contents[-1]["parts"].append(part)
+            else:
+                contents.append({"role": "user", "parts": [part], "_tool": True})
+    for c in contents:
+        c.pop("_tool", None)
+    return contents

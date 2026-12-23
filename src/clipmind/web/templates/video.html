@@ -167,7 +167,13 @@
                 {% for q in suggestions %}<button type="button" class="rounded-full border border-slate-200 px-2.5 py-1 text-xs text-slate-600 hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:text-slate-300" data-suggest>{{ q }}</button>{% endfor %}
               </div>
             </div>
-            <form class="flex gap-2 border-t border-slate-200 p-3 dark:border-slate-800" data-chat-form>
+            <div class="flex items-center justify-between gap-2 border-t border-slate-200 px-3 pt-2 text-xs text-slate-500 dark:border-slate-800">
+              <label class="inline-flex cursor-pointer items-center gap-1.5" title="Agent sam wybiera narzędzia: wyszukiwanie w transkrypcji, odczyt fragmentu po czasie, quiz. Odpowiada wolniej, ale lepiej radzi sobie z pytaniami złożonymi.">
+                <input type="checkbox" class="accent-brand-600" data-chat-agent>
+                Tryb agenta <span class="text-slate-400">(LangGraph, narzędzia)</span>
+              </label>
+            </div>
+            <form class="flex gap-2 p-3 pt-2" data-chat-form>
               <label for="chat-q" class="sr-only">Pytanie o film</label>
               <input id="chat-q" name="question" maxlength="500" required autocomplete="off" class="input" placeholder="Np. o czym jest ten wykład?">
               <button class="btn-primary shrink-0" data-chat-send>Wyślij</button>

@@ -2,7 +2,8 @@
 
 * transcription: ``gemini`` (audio sent to Gemini), ``whisper`` (faster-whisper on the CPU,
   nothing leaves the server), ``fake`` (tests);
-* LLM (analysis, streamed chat) and embeddings: ``gemini`` or ``fake``.
+* LLM (analysis, streamed chat, tool-calling steps of the agent) and embeddings: ``gemini`` or
+  ``fake``.
 """
 
 from collections.abc import AsyncIterator, Sequence
@@ -13,7 +14,14 @@ from typing import Protocol
 import httpx
 
 from clipmind.ai.prompts import ChatRequest
-from clipmind.ai.types import Analysis, Segment, TranscriptResult
+from clipmind.ai.types import (
+    AgentMessage,
+    AgentReply,
+    Analysis,
+    Segment,
+    ToolSpec,
+    TranscriptResult,
+)
 from clipmind.config import Settings
 from clipmind.media import Progress
 
@@ -34,6 +42,12 @@ class LLM(Protocol):
     ) -> Analysis: ...
 
     def chat_stream(self, request: ChatRequest) -> AsyncIterator[str]: ...
+
+    async def agent_step(
+        self, system: str, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]
+    ) -> AgentReply:
+        """One tool-calling step: either tool calls or a final text (agent mode of the chat)."""
+        ...
 
 
 class Embedder(Protocol):

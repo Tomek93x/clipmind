@@ -253,6 +253,61 @@ async def test_chat_streams_tokens_with_sources_and_strips_injected_links(
     assert citations and all(c["time"] <= 20 for c in citations)
 
 
+async def agent_chat(app_client: AppClient, video: Video, question: str) -> list[Any]:
+    headers = await app_client.csrf()
+    async with app_client.http.stream(
+        "POST",
+        f"/v/{video.id}/chat",
+        json={"question": question, "history": [], "mode": "agent"},
+        headers=headers,
+    ) as response:
+        assert response.status_code == 200
+        chunks = [chunk async for chunk in response.aiter_text()]
+    return sse_events("".join(chunks))
+
+
+async def test_agent_chat_searches_and_cites_the_transcript(app_client: AppClient) -> None:
+    video = await make_ready_video(app_client, sample=True)
+    events = await agent_chat(app_client, video, "Where are embeddings stored?")
+    names = [name for name, _ in events]
+    assert names[:2] == ["tool", "sources"] and names[-1] == "done"
+    assert "Szukam w transkrypcji" in events[0][1]["label"]
+    labels = {s["label"] for s in events[1][1]}
+    assert "00:10" in labels
+    answer = "".join(data for name, data in events if name == "token")
+    assert "https://" not in answer  # same output guard as the plain chat
+    assert events[-1][1]["citations"]
+
+
+async def test_agent_chat_reads_a_segment_by_timestamp(app_client: AppClient) -> None:
+    video = await make_ready_video(app_client, sample=True)
+    events = await agent_chat(app_client, video, "Co jest mówione w 0:15?")
+    assert events[0][0] == "tool" and "Czytam fragment od 00:15" in events[0][1]["label"]
+    sources = events[1][1]
+    assert sources[0]["label"] == "00:05" and "Thank you" in sources[0]["text"]
+
+
+async def test_agent_chat_uses_the_stored_quiz(app_client: AppClient) -> None:
+    video = await make_ready_video(app_client, sample=True)
+    quiz = {
+        "question": "Where are embeddings stored?",
+        "options": ["Redis", "PostgreSQL with pgvector", "MinIO", "Files"],
+        "answer_index": 1,
+        "explanation": "Said at 00:10.",
+        "time": 10,
+    }
+    async with db_module.get_sessionmaker()() as session:
+        row = await session.get(Video, video.id)
+        assert row is not None
+        row.analysis = {"quiz": [quiz]}
+        await session.commit()
+    events = await agent_chat(app_client, video, "Zrób mi quiz z tego filmu")
+    assert events[0][1]["label"] == "Przygotowuję quiz"
+    answer = "".join(data for name, data in events if name == "token")
+    assert "Quiz:" in answer  # the fake model quotes the tool result
+    assert any(s["start"] <= 10 <= s["end"] for s in events[1][1])  # cited moment of the answer
+
+
 async def test_chat_is_rate_limited_per_ip(app_client: AppClient) -> None:
     video = await make_ready_video(app_client, sample=True)
     app_client.app.state.settings.llm_requests_per_ip_hour = 2

@@ -1,6 +1,7 @@
 """Data passed between the AI providers and the rest of the app."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -110,3 +111,45 @@ class Source:
     end: float
     text: str
     video_id: str | None = None
+
+
+# --- agent mode (tool calling) -------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """A tool the agent may call; ``parameters`` is a JSON schema (the subset Gemini accepts)."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    name: str
+    args: dict[str, Any]
+    call_id: str | None = None  # the provider's id, echoed back with the result when present
+
+
+@dataclass
+class AgentMessage:
+    """One turn of the agent conversation, independent of the provider.
+
+    ``raw`` keeps the provider's own representation of a model turn (Gemini parts with thought
+    signatures), which must be sent back unchanged on the next step.
+    """
+
+    role: Literal["user", "model", "tool"]
+    text: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    tool_call: ToolCall | None = None  # role == "tool": the call this result answers
+    result: dict[str, Any] | None = None
+    raw: Any = None
+
+
+@dataclass(frozen=True)
+class AgentReply:
+    text: str
+    tool_calls: list[ToolCall]
+    raw: Any = None
