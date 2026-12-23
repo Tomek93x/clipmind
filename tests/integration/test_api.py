@@ -1,6 +1,7 @@
 """HTTP API on real services: uploads, access control, signed playback, SSE chat."""
 
 import json
+import re
 import uuid
 from typing import Any
 
@@ -8,6 +9,7 @@ import httpx
 import pytest
 
 from clipmind import db as db_module
+from clipmind.ai import fallback
 from clipmind.ai.fake import FakeEmbedder
 from clipmind.ai.transcript import chunk_segments
 from clipmind.ai.types import Segment
@@ -304,8 +306,53 @@ async def test_agent_chat_uses_the_stored_quiz(app_client: AppClient) -> None:
     events = await agent_chat(app_client, video, "Zrób mi quiz z tego filmu")
     assert events[0][1]["label"] == "Przygotowuję quiz"
     answer = "".join(data for name, data in events if name == "token")
-    assert "Quiz:" in answer  # the fake model quotes the tool result
+    # Without a model the whole quiz is shown, not just its heading.
+    assert answer.startswith("Quiz – 1 pytanie:")
+    assert "1. Where are embeddings stored? [00:10]" in answer
+    assert "b) PostgreSQL with pgvector" in answer and "Odpowiedzi:" in answer
     assert any(s["start"] <= 10 <= s["end"] for s in events[1][1])  # cited moment of the answer
+
+
+@pytest.mark.parametrize("mode", ["rag", "agent"])
+async def test_chat_says_when_the_video_does_not_cover_the_question(
+    app_client: AppClient, mode: str
+) -> None:
+    video = await make_ready_video(app_client, sample=True)
+    headers = await app_client.csrf()
+    async with app_client.http.stream(
+        "POST",
+        f"/v/{video.id}/chat",
+        json={"question": "Czym jest biblioteka Poppler?", "history": [], "mode": mode},
+        headers=headers,
+    ) as response:
+        chunks = [chunk async for chunk in response.aiter_text()]
+    events = sse_events("".join(chunks))
+    assert ("sources", []) in events
+    answer = "".join(data for name, data in events if name == "token")
+    assert answer == fallback.NOT_IN_VIDEO
+    assert events[-1] == ("done", {"citations": []})
+
+
+async def test_chat_without_a_model_lists_fragments_with_leading_markers(
+    app_client: AppClient,
+) -> None:
+    video = await make_ready_video(app_client, sample=True)
+    headers = await app_client.csrf()
+    async with app_client.http.stream(
+        "POST",
+        f"/v/{video.id}/chat",
+        json={"question": "Where are embeddings stored?", "history": []},
+        headers=headers,
+    ) as response:
+        chunks = [chunk async for chunk in response.aiter_text()]
+    events = sse_events("".join(chunks))
+    answer = "".join(data for name, data in events if name == "token").strip()
+    lead, *items = answer.split("\n")
+    assert lead == fallback.LEAD_NO_MODEL and items
+    assert all(re.match(r"• \[\d{2}:\d{2}\] \S", item) for item in items), items
+    # No timestamps pasted into the text: only the leading one per item.
+    assert all(len(re.findall(r"\[\d{2}:\d{2}\]", item)) == 1 for item in items), items
+    assert len(events[-1][1]["citations"]) == len(items)
 
 
 async def test_chat_is_rate_limited_per_ip(app_client: AppClient) -> None:

@@ -23,14 +23,18 @@ from clipmind.evaluation.judge import Judge, LexicalJudge, LLMJudge
 from clipmind.evaluation.runner import (
     ABLATION,
     VARIANTS,
+    GateResult,
     ModeResult,
     evaluate_faithfulness,
+    evaluate_gate,
     evaluate_retrieval,
     markdown_by_lang,
+    markdown_gate,
     markdown_table,
     write_markdown,
 )
 from clipmind.evaluation.snapshot import demo_videos, export_snapshot
+from clipmind.services.search import GEMINI_RELEVANCE_FLOOR
 
 EVAL_DIR = Path("eval")
 DEFAULT_JUDGE = "gemini-3.6-flash"  # 3.7/3.8 were overloaded (503) during the run
@@ -94,8 +98,9 @@ async def run(args: argparse.Namespace) -> int:
                 await evaluate_retrieval(session, embedder, questions, videos, variant)
                 for variant in ABLATION
             ]
+            gate = await evaluate_gate(session, embedder, questions, videos)
             if args.check:
-                return check([*results, *ablation], args.results)
+                return check([*results, *ablation], gate, args.results)
             if not args.retrieval_only:
                 if providers is None:
                     print("faithfulness needs the models: drop --offline", file=sys.stderr)
@@ -114,6 +119,7 @@ async def run(args: argparse.Namespace) -> int:
     report(
         results,
         ablation,
+        gate,
         args,
         models={
             "embedding": model,
@@ -138,9 +144,10 @@ def make_judge(providers: Providers, api_key: Any, model: str) -> Judge:
     return LLMJudge(client, model)
 
 
-def check(results: list[ModeResult], path: Path) -> int:
-    """Exit 1 when the retrieval numbers differ from the committed ones."""
-    committed = json.loads(path.read_text(encoding="utf-8"))["variants"]
+def check(results: list[ModeResult], gate: GateResult, path: Path) -> int:
+    """Exit 1 when the retrieval numbers (or the relevance gate's) differ from the committed."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    committed = data["variants"]
     now = retrieval_summary(results)
     failed = False
     for mode, scores in now.items():
@@ -148,6 +155,9 @@ def check(results: list[ModeResult], path: Path) -> int:
             if committed[mode][key] != scores[key]:
                 failed = True
                 print(f"{mode} {key}: committed {committed[mode][key]} != now {scores[key]}")
+    if data.get("gate") != gate.as_dict():
+        failed = True
+        print(f"gate: committed {data.get('gate')} != now {gate.as_dict()}")
     print(markdown_table(results))
     print("retrieval matches the committed results" if not failed else "retrieval changed")
     return 1 if failed else 0
@@ -156,17 +166,20 @@ def check(results: list[ModeResult], path: Path) -> int:
 def report(
     results: list[ModeResult],
     ablation: list[ModeResult],
+    gate: GateResult,
     args: argparse.Namespace,
     models: dict[str, Any],
 ) -> None:
     table, by_lang = markdown_table(results), markdown_by_lang(results)
     ablation_table = markdown_table(ablation)
-    print(table, by_lang, ablation_table, sep="\n\n")
+    gate_table = markdown_gate(gate, GEMINI_RELEVANCE_FLOOR)
+    print(table, by_lang, ablation_table, gate_table, sep="\n\n")
     payload = {
         "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
         "questions": len(next(iter(results)).ranks),
         "models": models,
         "variants": {r.variant.key: r.as_dict() for r in [*results, *ablation]},
+        "gate": gate.as_dict(),
     }
     args.results.write_text(
         json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n"
@@ -175,4 +188,5 @@ def report(
         write_markdown(Path("docs/evaluation.md"), "eval-table", table)
         write_markdown(Path("docs/evaluation.md"), "eval-lang", by_lang)
         write_markdown(Path("docs/evaluation.md"), "eval-ablation", ablation_table)
+        write_markdown(Path("docs/evaluation.md"), "eval-gate", gate_table)
         write_markdown(Path("README.md"), "eval-table", table)

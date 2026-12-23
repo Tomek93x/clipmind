@@ -8,6 +8,7 @@ import pytest
 
 from clipmind.ai.fake import FakeLLM
 from clipmind.ai.types import Source
+from clipmind.evaluation import runner
 from clipmind.evaluation.cache import (
     CachedEmbedder,
     CacheMissError,
@@ -223,3 +224,15 @@ def test_thinking_level_can_be_raised_for_models_without_minimal() -> None:
     assert thinking_config("gemini-3.5-flash-lite") == {"thinkingLevel": "minimal"}
     assert thinking_config("gemini-3.6-flash", "low") == {"thinkingLevel": "low"}
     assert thinking_config("gemini-2.5-flash", "low") == {"thinkingBudget": 0}
+
+
+def test_gate_counts_and_markdown_mark_the_default_floor() -> None:
+    gate = runner.GateResult(own=[0.70, 0.66, 0.64], other=[0.50, 0.61, 0.63, 0.69])
+    assert (gate.kept(0.62), gate.rejected(0.62)) == (3, 2)
+    assert (gate.kept(0.65), gate.rejected(0.65)) == (2, 3)
+    data = gate.as_dict()
+    assert data["own_min"] == 0.64 and data["other_max"] == 0.69
+    assert data["floors"]["0.62"] == {"own_kept": 3, "own": 3, "other_rejected": 2, "other": 4}
+    table = runner.markdown_gate(gate, 0.62)
+    assert "| **0,62** (domyślny) | 3 z 3 | 2 z 4 (50,0%) |" in table
+    assert "| 0,65 | 2 z 3 | 3 z 4 (75,0%) |" in table

@@ -91,6 +91,36 @@ straciły, pokazała przyczynę: `ts_rank_cd` nie zna rzadkości słów (nie ma 
 | Hybrydowe, słowa z ≤ 50% fragmentów | 72,9% | 85,4% | 91,7% | 0,806 |
 <!-- eval-ablation:end -->
 
+## Próg trafności czatu
+
+Czat i agent nie odpowiadają z przypadkowych fragmentów: jeśli najlepszy fragment filmu jest
+mniej podobny do pytania niż próg (i pełny tekst nie znalazł rzadkiego słowa z pytania), czat
+od razu odpowiada, że w tym filmie nie ma o tym mowy, bez wywołania modelu
+(`search.relevance_floor`, `CLIPMIND_CHAT_MIN_SIMILARITY`). Dla przypadków powyżej progu,
+w których fragmenty jednak nie dotyczą pytania, prompt każe modelowi powiedzieć to samo.
+
+Pomiar: każde z 48 pytań porównane z najlepszym fragmentem swojego filmu (powinno przejść)
+i każdego z trzech pozostałych filmów demo (powinno zostać odrzucone; 144 pary). To trudny
+przypadek: wszystkie prelekcje dotyczą oprogramowania, więc pytanie spoza tematyki (np.
+o gotowanie) ma podobieństwo jeszcze niższe.
+
+<!-- eval-gate:start -->
+| Próg podobieństwa | Pytania o ten film: przepuszczone | Pytania o inny film: odrzucone |
+|---|---|---|
+| 0,55 | 48 z 48 | 12 z 144 (8,3%) |
+| 0,58 | 48 z 48 | 39 z 144 (27,1%) |
+| 0,60 | 48 z 48 | 65 z 144 (45,1%) |
+| **0,62** (domyślny) | 48 z 48 | 96 z 144 (66,7%) |
+| 0,65 | 48 z 48 | 126 z 144 (87,5%) |
+| 0,68 | 45 z 48 | 142 z 144 (98,6%) |
+| 0,70 | 42 z 48 | 144 z 144 (100,0%) |
+<!-- eval-gate:end -->
+
+Próg 0,62 to najwyższy, który przepuszcza wszystkie pytania o dany film z zapasem około 0,03
+(najniższe takie podobieństwo to około 0,65). Wybrany na tym samym zbiorze, więc jest
+dopasowany do niego; przy nowych filmach warto go sprawdzić tym samym poleceniem. Dla
+embeddingów `fake` (demo bez klucza) próg wynosi 0,08.
+
 ## Wnioski
 
 - **Hybryda z filtrem słów remisuje z samymi wektorami w MRR@5 (0,838 i 0,838), ale ma

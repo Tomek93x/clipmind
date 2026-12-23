@@ -3,8 +3,8 @@
 * ``FakeTranscriber`` – a canned technical monologue spread over the film's duration;
 * ``FakeEmbedder`` – the hashing trick on word stems: lexical, but similar texts get similar
   vectors, so search and RAG behave sensibly without a model;
-* ``FakeLLM`` – an extractive "analysis" (chapters at the quarters, frequent words as tags), a
-  chat answer stitched from the retrieved fragments, streamed word by word, and a rule-based
+* ``FakeLLM`` – an extractive "analysis" (chapters at the quarters, frequent words as tags), the
+  extractive chat answer of ``clipmind.ai.fallback`` streamed word by word, and a rule-based
   agent policy (one tool picked from the question, then done).
 """
 
@@ -16,6 +16,7 @@ from collections import Counter
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 
+from clipmind.ai import fallback
 from clipmind.ai.prompts import ChatRequest
 from clipmind.ai.types import (
     AgentMessage,
@@ -161,17 +162,8 @@ class FakeLLM:
         )
 
     async def chat_stream(self, request: ChatRequest) -> AsyncIterator[str]:
-        if not request.sources:
-            answer = "Nie znalazłem w transkrypcji fragmentu, który odpowiada na to pytanie."
-        else:
-            parts = ["Na podstawie transkrypcji:"]
-            for source in request.sources[:2]:
-                sentence = source.text.split(". ")[0].strip().rstrip(".")
-                parts.append(f"{sentence} [{format_ts(source.start)}].")
-            answer = " ".join(parts)
-        if request.notes:
-            answer += " " + request.notes[0].splitlines()[0]
-        for word in answer.split(" "):
+        """No model: the extractive answer (fragments as a list, tool results as they are)."""
+        for word in fallback.extractive_answer(request).split(" "):
             await asyncio.sleep(self.delay)
             yield word + " "
 

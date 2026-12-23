@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-23T14:31:14+00:00",
+ "generated_at": "2026-12-23T16:58:50+00:00",
  "questions": 48,
  "models": {
   "embedding": "gemini-embedding-001",
@@ -589,6 +589,55 @@
     "html-10": 1,
     "html-11": 1,
     "html-12": 1
+   }
+  }
+ },
+ "gate": {
+  "own_min": 0.6534,
+  "other_median": 0.6044,
+  "other_max": 0.695,
+  "floors": {
+   "0.55": {
+    "own_kept": 48,
+    "own": 48,
+    "other_rejected": 12,
+    "other": 144
+   },
+   "0.58": {
+    "own_kept": 48,
+    "own": 48,
+    "other_rejected": 39,
+    "other": 144
+   },
+   "0.60": {
+    "own_kept": 48,
+    "own": 48,
+    "other_rejected": 65,
+    "other": 144
+   },
+   "0.62": {
+    "own_kept": 48,
+    "own": 48,
+    "other_rejected": 96,
+    "other": 144
+   },
+   "0.65": {
+    "own_kept": 48,
+    "own": 48,
+    "other_rejected": 126,
+    "other": 144
+   },
+   "0.68": {
+    "own_kept": 45,
+    "own": 48,
+    "other_rejected": 142,
+    "other": 144
+   },
+   "0.70": {
+    "own_kept": 42,
+    "own": 48,
+    "other_rejected": 144,
+    "other": 144
    }
   }
  }

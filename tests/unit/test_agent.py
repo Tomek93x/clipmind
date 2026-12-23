@@ -10,6 +10,7 @@ import httpx
 import pytest
 import respx
 
+from clipmind.ai import fallback
 from clipmind.ai.fake import FakeEmbedder, FakeLLM
 from clipmind.ai.gemini import API_BASE, GeminiClient, agent_contents
 from clipmind.ai.prompts import ChatRequest
@@ -40,11 +41,13 @@ class ScriptedLLM:
         *,
         step_delay: float = 0.0,
         fail_answer: bool = False,
+        fail_after: int = 0,
     ) -> None:
         self.replies = list(replies)
         self.answer = answer
         self.step_delay = step_delay
         self.fail_answer = fail_answer
+        self.fail_after = fail_after
         self.seen: list[list[AgentMessage]] = []
         self.requests: list[ChatRequest] = []
 
@@ -64,14 +67,31 @@ class ScriptedLLM:
 
     async def chat_stream(self, request: ChatRequest) -> AsyncIterator[str]:
         self.requests.append(request)
-        if self.fail_answer:
-            raise RuntimeError("model down")
-        for word in self.answer.split(" "):
+        for i, word in enumerate(self.answer.split(" ")):
+            if self.fail_answer and i == self.fail_after:
+                raise RuntimeError("model down")
             yield word + " "
 
 
 SEARCH_HIT = Source(ref=1, start=10.0, end=15.0, text="Embeddings are stored with pgvector.")
 SEGMENT = Source(ref=1, start=40.0, end=70.0, text="[00:40] HLS renditions.")
+QUIZ: list[dict[str, Any]] = [
+    {
+        "question": "Where are embeddings stored?",
+        "options": ["Redis", "PostgreSQL with pgvector", "MinIO"],
+        "answer": "PostgreSQL with pgvector",
+        "explanation": "Said at the start.",
+        "time": "00:10",
+    },
+    {
+        "question": "What does HLS do?",
+        "options": ["Adaptive streaming", "Transcription"],
+        "answer": "Adaptive streaming",
+        "explanation": "",
+        "time": None,
+    },
+]
+QUIZ_SOURCE = Source(ref=1, start=5.0, end=30.0, text="[00:05] Embeddings in pgvector.")
 
 
 @pytest.fixture
@@ -89,7 +109,7 @@ def stub_tools(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any
 
     async def quiz(ctx: agent.AgentContext, args: dict[str, Any]) -> Any:
         calls.append(("generate_quiz", args))
-        return {"quiz": [{"question": "Q?"}]}, [], ['Quiz:\n[{"question": "Q?"}]']
+        return {"quiz": QUIZ}, [QUIZ_SOURCE], [agent.quiz_note(QUIZ)]
 
     async def retrieve(*args: Any, **kwargs: Any) -> list[Source]:
         calls.append(("fallback_retrieval", {}))
@@ -120,8 +140,7 @@ def context(llm: Any, **kwargs: Any) -> agent.AgentContext:
         embedder=FakeEmbedder(),
         sessions=NullSession,  # type: ignore[arg-type]
         video_id=uuid.uuid4(),
-        question="Gdzie mowa o pgvector i co jest w 0:40?",
-        **kwargs,
+        **{"question": "Gdzie mowa o pgvector i co jest w 0:40?", **kwargs},
     )
 
 
@@ -196,13 +215,81 @@ async def test_model_error_while_planning_falls_back_to_retrieval(
     assert names(events)[-1] == "done"
 
 
-async def test_answer_failure_ends_with_error_event(
+async def test_answer_failure_before_the_first_token_shows_the_fragments(
     stub_tools: list[tuple[str, dict[str, Any]]],
 ) -> None:
     llm = ScriptedLLM([AgentReply("", [ToolCall("search_transcripts", {})])], fail_answer=True)
     events = await run(context(llm))
+    assert names(events)[-1] == "done"
+    answer = "".join(data for name, data in events if name == "token")
+    assert answer.startswith(fallback.LEAD_MODEL_FAILED)
+    assert "• [00:10] Embeddings are stored with pgvector." in answer
+    assert [c["label"] for c in events[-1][1]["citations"]] == ["00:10"]
+
+
+async def test_answer_failure_mid_answer_ends_with_error_event(
+    stub_tools: list[tuple[str, dict[str, Any]]],
+) -> None:
+    llm = ScriptedLLM(
+        [AgentReply("", [ToolCall("search_transcripts", {})])], fail_answer=True, fail_after=2
+    )
+    events = await run(context(llm))
     assert names(events)[-1] == "error"
     assert "done" not in names(events)
+
+
+async def test_nothing_relevant_found_says_so_without_the_model(
+    stub_tools: list[tuple[str, dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def empty_search(ctx: agent.AgentContext, args: dict[str, Any]) -> Any:
+        return {"fragments": []}, [], []
+
+    async def gated(*args: Any, **kwargs: Any) -> list[Source]:
+        assert kwargs["min_similarity"] == 0.62  # the gate reaches the fallback retrieval
+        return []
+
+    monkeypatch.setitem(agent.TOOL_FUNCTIONS, "search_transcripts", empty_search)
+    monkeypatch.setattr(search_service, "retrieve_sources", gated)
+    llm = ScriptedLLM([AgentReply("", [ToolCall("search_transcripts", {"query": "Poppler"})])])
+    events = await run(context(llm, min_similarity=0.62))
+    assert ("sources", []) in events
+    answer = "".join(data for name, data in events if name == "token")
+    assert answer == fallback.NOT_IN_VIDEO
+    assert llm.requests == []  # no model call for the answer
+
+
+async def test_quiz_is_shown_whole_without_a_model(
+    stub_tools: list[tuple[str, dict[str, Any]]],
+) -> None:
+    """Regression: the answer without a model showed only "Quiz:" (the note's first line)."""
+    events = await run(context(FakeLLM(delay=0), question="Zrób mi quiz"))
+    assert events[0] == ("tool", {"name": "generate_quiz", "label": "Przygotowuję quiz"})
+    answer = "".join(data for name, data in events if name == "token")
+    assert answer.startswith("Quiz – 2 pytania:")
+    assert "1. Where are embeddings stored? [00:10]" in answer
+    assert "b) PostgreSQL with pgvector" in answer and "a) Adaptive streaming" in answer
+    assert "1. b) PostgreSQL with pgvector – Said at the start." in answer
+    assert [c["label"] for c in events[-1][1]["citations"]] == ["00:10"]
+
+
+def test_quiz_note_numbers_questions_and_letters_options() -> None:
+    note = agent.quiz_note(QUIZ)
+    lines = note.split("\n")
+    assert lines[:5] == [
+        "Quiz – 2 pytania:",
+        "1. Where are embeddings stored? [00:10]",
+        "   a) Redis",
+        "   b) PostgreSQL with pgvector",
+        "   c) MinIO",
+    ]
+    assert lines[5] == "2. What does HLS do?"  # no time, no marker
+    assert lines[-3:] == [
+        "Odpowiedzi:",
+        "1. b) PostgreSQL with pgvector – Said at the start.",
+        "2. a) Adaptive streaming",
+    ]
+    assert agent.quiz_note(QUIZ[:1]).startswith("Quiz – 1 pytanie:")
+    assert agent.quiz_note(QUIZ * 3).startswith("Quiz – 6 pytań:")
 
 
 async def test_unknown_tool_and_failing_tool_return_errors_to_the_model(
@@ -227,7 +314,7 @@ async def test_quiz_notes_reach_the_answer_prompt(
     llm = ScriptedLLM([AgentReply("", [ToolCall("generate_quiz", {})])])
     await run(context(llm))
     request = llm.requests[0]
-    assert request.notes and request.notes[0].startswith("Quiz:")
+    assert request.notes and request.notes[0].startswith("Quiz – 2 pytania:")
     assert "<note>" in request.context_message()
 
 

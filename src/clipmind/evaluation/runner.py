@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clipmind.ai import safety
@@ -26,6 +27,7 @@ from clipmind.evaluation.cache import JsonCache, cache_key
 from clipmind.evaluation.dataset import Question
 from clipmind.evaluation.judge import JUDGE_SYSTEM, Judge, Judgment
 from clipmind.evaluation.metrics import KS, RetrievalScores, Retrieved, first_hit_rank, summarize
+from clipmind.models import TranscriptChunk
 from clipmind.services.search import MAX_DF, SearchMode, retrieve_chunks
 
 log = logging.getLogger(__name__)
@@ -173,6 +175,91 @@ async def evaluate_retrieval(
             lang: summarize([ranks[q.id] for q in questions if q.lang == lang]) for lang in langs
         },
     )
+
+
+GATE_FLOORS = (0.55, 0.58, 0.60, 0.62, 0.65, 0.68, 0.70)
+
+
+@dataclass
+class GateResult:
+    """Best-chunk similarity of each question to its own video and to each other demo video.
+
+    A question asked on another demo video stands in for "a question this video does not
+    cover" – a hard case, since all demo talks are about software. The chat's relevance gate
+    should let every own-video question through and turn away as many others as it can.
+    """
+
+    own: list[float]
+    other: list[float]
+
+    def kept(self, floor: float) -> int:
+        return sum(s >= floor for s in self.own)
+
+    def rejected(self, floor: float) -> int:
+        return sum(s < floor for s in self.other)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "own_min": round(min(self.own), 4),
+            "other_median": round(sorted(self.other)[len(self.other) // 2], 4),
+            "other_max": round(max(self.other), 4),
+            "floors": {
+                f"{floor:.2f}": {
+                    "own_kept": self.kept(floor),
+                    "own": len(self.own),
+                    "other_rejected": self.rejected(floor),
+                    "other": len(self.other),
+                }
+                for floor in GATE_FLOORS
+            },
+        }
+
+
+async def evaluate_gate(
+    session: AsyncSession,
+    embedder: Embedder,
+    questions: Sequence[Question],
+    videos: dict[str, uuid.UUID],
+) -> GateResult:
+    own: list[float] = []
+    other: list[float] = []
+    for q in questions:
+        vector = await embedder.embed_query(q.question.strip()[:1000])
+        best = await best_similarity(session, vector, list(videos.values()))
+        for slug, vid in videos.items():
+            (own if slug == q.video else other).append(best.get(vid, 0.0))
+    return GateResult(own=own, other=other)
+
+
+async def best_similarity(
+    session: AsyncSession, vector: Sequence[float], video_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, float]:
+    similarity = 1 - TranscriptChunk.embedding.cosine_distance(vector)
+    rows = await session.execute(
+        select(TranscriptChunk.video_id, func.max(similarity))
+        .where(TranscriptChunk.video_id.in_(video_ids))
+        .group_by(TranscriptChunk.video_id)
+    )
+    return {vid: float(best) for vid, best in rows}
+
+
+def markdown_gate(gate: GateResult, chosen: float) -> str:
+    head = [
+        "Próg podobieństwa",
+        "Pytania o ten film: przepuszczone",
+        "Pytania o inny film: odrzucone",
+    ]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for floor in GATE_FLOORS:
+        label = f"{floor:.2f}".replace(".", ",")
+        rejected = gate.rejected(floor)
+        row = [
+            f"**{label}** (domyślny)" if abs(floor - chosen) < 1e-9 else label,
+            f"{gate.kept(floor)} z {len(gate.own)}",
+            f"{rejected} z {len(gate.other)} ({_pct(rejected / len(gate.other))})",
+        ]
+        lines.append("| " + " | ".join(row) + " |")
+    return "\n".join(lines)
 
 
 async def answer(llm: LLM, cache: JsonCache, question: str, sources: list[Source]) -> str:

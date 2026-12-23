@@ -6,6 +6,7 @@
   ``fake``.
 """
 
+import logging
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +25,8 @@ from clipmind.ai.types import (
 )
 from clipmind.config import Settings
 from clipmind.media import Progress
+
+log = logging.getLogger(__name__)
 
 
 class Transcriber(Protocol):
@@ -117,5 +120,13 @@ def build_providers(settings: Settings, *, load_whisper: bool = True) -> Provide
         gemini
         if settings.effective_embedding_provider == "gemini" and gemini
         else fake.FakeEmbedder(settings.embedding_dim)
+    )
+    log.info(
+        "AI providers: transcription=%s llm=%s embeddings=%s (configured llm=%s, gemini key %s)",
+        transcriber.name,
+        llm.name,
+        embedder.name,
+        settings.llm_provider,
+        "set" if settings.gemini_api_key else "missing",
     )
     return Providers(transcriber=transcriber, llm=llm, embedder=embedder, http=http)

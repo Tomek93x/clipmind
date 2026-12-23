@@ -18,9 +18,11 @@ from clipmind.evaluation.runner import (
     ABLATION,
     VARIANTS,
     evaluate_faithfulness,
+    evaluate_gate,
     evaluate_retrieval,
 )
 from clipmind.evaluation.snapshot import load_snapshot
+from clipmind.services.search import GEMINI_RELEVANCE_FLOOR
 
 pytestmark = [pytest.mark.integration, pytest.mark.eval]
 
@@ -48,6 +50,10 @@ async def test_offline_retrieval_reproduces_the_committed_results(db: AsyncSessi
         assert result.ranks == expected[variant.key]["ranks"], variant.key
         for key, value in result.retrieval.as_dict().items():
             assert expected[variant.key][key] == value, (variant.key, key)
+    gate = await evaluate_gate(db, embedder, questions, videos)
+    assert gate.as_dict() == results["gate"]
+    # The chat's default floor lets every question about its own video through.
+    assert gate.kept(GEMINI_RELEVANCE_FLOOR) == len(questions)
 
 
 async def test_faithfulness_pipeline_runs_on_the_snapshot(db: AsyncSession, tmp_path: Path) -> None:

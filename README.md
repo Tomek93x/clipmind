@@ -52,6 +52,10 @@ na licencji CC BY 2.0 BE, z podanym autorem i źródłem.
   Znacznik w odpowiedzi staje się linkiem tylko wtedy, gdy mieści się w pobranym fragmencie.
   **Ochrona przed prompt injection** z treści filmu: separacja danych, neutralizacja,
   oznaczanie podejrzanych fragmentów, usuwanie linków z odpowiedzi.
+  **Próg trafności:** gdy żaden fragment nie jest dość podobny do pytania, czat od razu mówi,
+  że w tym filmie nie ma o tym mowy, zamiast odpowiadać z przypadkowych fragmentów. Próg
+  zmierzono w ewaluacji. Bez modelu językowego (albo gdy model zawiedzie przed odpowiedzią)
+  czat pokazuje krótki wstęp i listę najbliższych fragmentów z klikalnymi znacznikami.
 - **Tryb agenta w czacie (LangGraph):** model sam wybiera narzędzia przez function calling:
   `search_transcripts` (wyszukiwanie w transkrypcji), `get_segment` (fragment po znaczniku
   czasu) i `generate_quiz` (quiz filmu albo przedziału). Kolejne kroki widać w czacie na żywo.

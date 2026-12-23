@@ -25,7 +25,7 @@ import operator
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -41,7 +41,7 @@ from clipmind.ai.types import AgentMessage, Segment, Source, ToolCall, ToolSpec
 from clipmind.media import format_ts
 from clipmind.models import Transcript, Video
 from clipmind.services import search as search_service
-from clipmind.services.chat import MAX_QUESTION, sse
+from clipmind.services.chat import MAX_QUESTION, answer_tokens, sources_payload, sse
 
 log = logging.getLogger(__name__)
 
@@ -118,6 +118,7 @@ class AgentContext:
     history: list[ChatTurn] = field(default_factory=list)
     max_steps: int = 4
     search_mode: search_service.SearchMode = search_service.SearchMode.VECTOR
+    min_similarity: float | None = None  # relevance gate of the searches (see retrieve_chunks)
     deadline: float = 0.0  # time.monotonic() after which no more tools are called
 
 
@@ -164,7 +165,13 @@ async def tool_search_transcripts(
     k = max(1, min(_int(args.get("k"), 4), 6))
     async with ctx.sessions() as session:
         found = await search_service.retrieve_sources(
-            session, ctx.embedder, query, ctx.video_id, k=k, mode=ctx.search_mode
+            session,
+            ctx.embedder,
+            query,
+            ctx.video_id,
+            k=k,
+            mode=ctx.search_mode,
+            min_similarity=ctx.min_similarity,
         )
     return {"fragments": [_source_json(s) for s in found]}, found, []
 
@@ -224,8 +231,35 @@ async def tool_generate_quiz(
         }
         for q in questions
     ]
-    note = "Quiz:\n" + json.dumps(quiz, ensure_ascii=False, indent=1)
-    return {"quiz": quiz}, sources, [note] if quiz else []
+    return {"quiz": quiz}, sources, [quiz_note(quiz)] if quiz else []
+
+
+def quiz_note(quiz: Sequence[dict[str, Any]]) -> str:
+    """The quiz as text: numbered questions with lettered options, the answers at the end.
+
+    Readable as it is, so the answer without a model can show it whole; the model gets the
+    same text as a note and may rephrase it.
+    """
+    lines = [f"Quiz – {len(quiz)} {_questions_word(len(quiz))}:"]
+    answers: list[str] = []
+    for number, q in enumerate(quiz, 1):
+        when = f" [{q['time']}]" if q.get("time") else ""
+        lines.append(f"{number}. {q.get('question') or ''}{when}")
+        options = [str(o) for o in q.get("options") or []]
+        lines.extend(f"   {chr(97 + i)}) {option}" for i, option in enumerate(options))
+        if q.get("answer") in options:
+            letter = chr(97 + options.index(q["answer"]))
+            explanation = f" – {q['explanation']}" if q.get("explanation") else ""
+            answers.append(f"{number}. {letter}) {q['answer']}{explanation}")
+    if answers:
+        lines += ["", "Odpowiedzi:", *answers]
+    return "\n".join(lines)
+
+
+def _questions_word(n: int) -> str:
+    if n == 1:
+        return "pytanie"
+    return "pytania" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "pytań"
 
 
 ToolFn = Callable[
@@ -355,39 +389,21 @@ async def respond(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str
         # The model answered without tools (or failed): plain RAG retrieval of the question.
         async with ctx.sessions() as session:
             collected = await search_service.retrieve_sources(
-                session, ctx.embedder, ctx.question, ctx.video_id, mode=ctx.search_mode
+                session,
+                ctx.embedder,
+                ctx.question,
+                ctx.video_id,
+                mode=ctx.search_mode,
+                min_similarity=ctx.min_similarity,
             )
     sources = merge_sources(collected)
     write({"event": "sources", "data": sources_payload(sources)})
     request = ChatRequest(
         question=ctx.question, sources=sources, history=ctx.history, notes=state["notes"]
     )
-    sanitizer = safety.StreamSanitizer()
-    answer: list[str] = []
-    try:
-        async for token in ctx.llm.chat_stream(request):
-            clean = sanitizer.feed(token)
-            if clean:
-                answer.append(clean)
-                write({"event": "token", "data": clean})
-        tail = sanitizer.flush()
-        if tail:
-            answer.append(tail)
-            write({"event": "token", "data": tail})
-    except Exception:
-        log.exception("agent answer failed")
-        write({"event": "error", "data": "Model nie odpowiedział. Spróbuj ponownie za chwilę."})
-        return {}
-    citations = safety.valid_citations("".join(answer), sources)
-    write({"event": "done", "data": {"citations": [asdict(c) for c in citations]}})
+    async for event in answer_tokens(ctx.llm, request, mode="agent"):
+        write({"event": event["event"], "data": json.loads(event["data"])})
     return {}
-
-
-def sources_payload(sources: Sequence[Source]) -> list[dict[str, Any]]:
-    return [
-        {"ref": s.ref, "start": s.start, "end": s.end, "label": format_ts(s.start), "text": s.text}
-        for s in sources
-    ]
 
 
 def build_graph() -> CompiledStateGraph[AgentState, AgentContext, AgentState, AgentState]:

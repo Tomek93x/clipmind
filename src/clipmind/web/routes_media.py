@@ -147,6 +147,7 @@ async def chat(
     await enforce(request, Limit("llm", settings.llm_requests_per_ip_hour, 3600))
     history = chat_service.parse_history(body.history)
     search_mode = search_service.SearchMode(settings.search_mode)
+    floor = search_service.relevance_floor(providers.embedder, settings.chat_min_similarity)
     headers = {"X-Accel-Buffering": "no", "Cache-Control": "no-cache"}
     if body.mode == "agent":
         context = agent_service.AgentContext(
@@ -158,6 +159,7 @@ async def chat(
             history=history,
             max_steps=settings.agent_max_steps,
             search_mode=search_mode,
+            min_similarity=floor,
         )
         return EventSourceResponse(
             agent_service.agent_events(context, budget_seconds=settings.agent_timeout_seconds),
@@ -165,7 +167,7 @@ async def chat(
             headers=headers,
         )
     sources = await search_service.retrieve_sources(
-        db, providers.embedder, body.question, ctx.video.id, mode=search_mode
+        db, providers.embedder, body.question, ctx.video.id, mode=search_mode, min_similarity=floor
     )
     return EventSourceResponse(
         chat_service.answer_events(providers.llm, body.question, sources, history),

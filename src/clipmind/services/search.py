@@ -16,6 +16,7 @@ The mode comes from ``CLIPMIND_SEARCH_MODE``; the evaluation (``clipmind eval``)
 """
 
 import enum
+import logging
 import re
 import uuid
 from collections.abc import Sequence
@@ -30,10 +31,13 @@ from clipmind.ai.types import Source
 from clipmind.media import format_ts, sprite_position
 from clipmind.models import TranscriptChunk, Video
 
+log = logging.getLogger(__name__)
+
 RRF_K = 60  # the constant from the original RRF paper (Cormack et al., 2009)
 CANDIDATES = 50  # how deep each side's ranking goes
 MAX_TERMS = 12
 MAX_DF = 0.2  # words in more of the searched chunks than this do not go to full-text search
+GEMINI_RELEVANCE_FLOOR = 0.62
 _WORD = re.compile(r"\w+", re.UNICODE)
 
 
@@ -73,6 +77,18 @@ class Ranked:
 def min_score(embedder: Embedder) -> float:
     """Below this cosine similarity a hit is noise (Gemini scores unrelated text ~0.5)."""
     return 0.55 if embedder.name == "gemini" else 0.08
+
+
+def relevance_floor(embedder: Embedder, override: float | None = None) -> float:
+    """The best-hit similarity below which the chat says the video does not cover the question.
+
+    Stricter than ``min_score``: the search box may show weak hits, the chat must not answer
+    from them. Gemini: questions about a demo video reach >= 0.65 on it, questions about
+    another demo video a median of 0.60 (docs/evaluation.md, "Próg trafności").
+    """
+    if override is not None:
+        return override
+    return GEMINI_RELEVANCE_FLOOR if embedder.name == "gemini" else 0.08
 
 
 def query_terms(text: str) -> list[str]:
@@ -245,17 +261,34 @@ async def retrieve_chunks(
     k: int = 5,
     mode: SearchMode = SearchMode.VECTOR,
     max_df: float | None = MAX_DF,
+    min_similarity: float | None = None,
 ) -> list[TranscriptChunk]:
-    """Top ``k`` chunks for a question, best first (RAG retrieval; also the evaluation)."""
+    """Top ``k`` chunks for a question, best first (RAG retrieval; also the evaluation).
+
+    With ``min_similarity`` nothing is returned when even the best chunk is less similar to
+    the question than that and the full-text side matched no rare word of it: the question
+    is not about these videos, and its top chunks would be noise.
+    """
     vector = await embedder.embed_query(question.strip()[:1000])
     ranked = await rank_chunks(
         session, vector, question, video_ids, mode=mode, limit=k, max_df=max_df
     )
-    rows = await session.scalars(
-        select(TranscriptChunk).where(TranscriptChunk.id.in_([r.chunk_id for r in ranked]))
+    similarity = (1 - TranscriptChunk.embedding.cosine_distance(vector)).label("similarity")
+    rows = await session.execute(
+        select(TranscriptChunk, similarity).where(
+            TranscriptChunk.id.in_([r.chunk_id for r in ranked])
+        )
     )
-    by_id = {c.id: c for c in rows}
-    return [by_id[r.chunk_id] for r in ranked if r.chunk_id in by_id]
+    by_id = {chunk.id: (chunk, float(sim)) for chunk, sim in rows}
+    if min_similarity is not None and by_id:
+        best = max(sim for _, sim in by_id.values())
+        text_match = any(r.text_rank is not None for r in ranked)
+        if best < min_similarity and not text_match:
+            log.info(
+                "relevance gate: best similarity %.3f < %.2f, no fragments", best, min_similarity
+            )
+            return []
+    return [by_id[r.chunk_id][0] for r in ranked if r.chunk_id in by_id]
 
 
 async def retrieve_sources(
@@ -266,9 +299,12 @@ async def retrieve_sources(
     k: int = 5,
     *,
     mode: SearchMode = SearchMode.VECTOR,
+    min_similarity: float | None = None,
 ) -> list[Source]:
     """Top chunks of one video for the chat, in film order, numbered for citation."""
-    found = await retrieve_chunks(session, embedder, question, [video_id], k=k, mode=mode)
+    found = await retrieve_chunks(
+        session, embedder, question, [video_id], k=k, mode=mode, min_similarity=min_similarity
+    )
     chunks = sorted(found, key=lambda c: c.start)
     return [
         Source(ref=i + 1, start=c.start, end=c.end, text=c.text, video_id=str(c.video_id))

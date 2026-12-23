@@ -153,3 +153,62 @@ def test_query_terms_strip_operators_and_dedupe() -> None:
         "fork",
     ]
     assert search_service.text_query("?? !") is None
+
+
+def tilted(similarity: float, other: int) -> list[float]:
+    """A unit vector with the given cosine similarity to axis 0."""
+    vec = [0.0] * DIM
+    vec[0] = similarity
+    vec[other] = (1 - similarity**2) ** 0.5
+    return vec
+
+
+async def test_relevance_gate_drops_a_question_the_video_does_not_cover(
+    db: AsyncSession,
+) -> None:
+    video = await make_video(
+        db, [(f"Remarks about templates number {i}.", tilted(0.5, 1 + i)) for i in range(10)]
+    )
+    embedder = AxisEmbedder()
+    ungated = await search_service.retrieve_sources(db, embedder, "cooking pasta", video.id)
+    assert len(ungated) == 5  # without the gate: the five least unrelated chunks
+    gated = await search_service.retrieve_sources(
+        db, embedder, "cooking pasta", video.id, min_similarity=0.62
+    )
+    assert gated == []
+    loose = await search_service.retrieve_sources(
+        db, embedder, "cooking pasta", video.id, min_similarity=0.4
+    )
+    assert len(loose) == 5  # the gate is on the best hit; the top k stay whole
+
+
+async def test_relevance_gate_keeps_a_rare_word_found_by_full_text(db: AsyncSession) -> None:
+    video = await make_video(
+        db,
+        [
+            ("Poppler started as a fork of xpdf.", tilted(0.3, 1)),
+            *((f"Remarks about templates number {i}.", tilted(0.3, 2 + i)) for i in range(9)),
+        ],
+    )
+    embedder = AxisEmbedder()
+    vector = await search_service.retrieve_sources(
+        db, embedder, "Is it a fork of xpdf?", video.id, min_similarity=0.62
+    )
+    assert vector == []
+    hybrid = await search_service.retrieve_sources(
+        db,
+        embedder,
+        "Is it a fork of xpdf?",
+        video.id,
+        mode=SearchMode.HYBRID,
+        min_similarity=0.62,
+    )
+    assert any("xpdf" in s.text for s in hybrid)
+
+
+def test_relevance_floor_per_embedder_and_override() -> None:
+    gemini, fake = AxisEmbedder(), AxisEmbedder()
+    gemini.name = "gemini"
+    assert search_service.relevance_floor(gemini) == search_service.GEMINI_RELEVANCE_FLOOR
+    assert search_service.relevance_floor(fake) < search_service.min_score(gemini)
+    assert search_service.relevance_floor(gemini, 0.0) == 0.0
